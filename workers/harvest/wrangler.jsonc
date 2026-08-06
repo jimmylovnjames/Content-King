@@ -13,9 +13,9 @@
     "PLATFORMS": "facebook"
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "content_engine", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "../../migrations" }
+    { "binding": "DB", "database_name": "content_engine", "database_id": "9bf114b3-63a4-4522-bf06-928abf21920a", "migrations_dir": "../../migrations" }
   ],
-  "kv_namespaces": [{ "binding": "CONFIG", "id": "REPLACE_WITH_KV_ID" }],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "be377ed23fe1418a8cdb52e73ea97216" }],
   "queues": {
     "producers": [{ "binding": "Q_OUTBOUND", "queue": "ce-outbound" }],
     "consumers": [{ "queue": "ce-outbound", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "ce-dlq" }]

@@ -7,6 +7,10 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
+    if (url.pathname === '/run' && req.method === 'POST') {
+      const out = await runHarvest(env);
+      return Response.json(out);
+    }
     if (url.pathname === '/leads/forget' && req.method === 'POST') {
       const body = (await req.json()) as ForgetRequest;
       const out = await forgetLead(env, body);

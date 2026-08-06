@@ -45,6 +45,10 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
+    if (url.pathname === '/run' && req.method === 'POST') {
+      const out = await dispatchDue(env);
+      return Response.json(out);
+    }
 
     const token = url.searchParams.get('token');
     if (url.pathname === '/review' || url.pathname === '/approve' || url.pathname === '/reject') {

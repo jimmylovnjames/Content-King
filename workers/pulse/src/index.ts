@@ -8,6 +8,10 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
     if (url.pathname === '/dashboard' || url.pathname === '/') return dashboard(env);
+    if (url.pathname === '/run' && req.method === 'POST') {
+      const out = await runPulse(env);
+      return Response.json(out);
+    }
     return new Response('not found', { status: 404 });
   },
 
