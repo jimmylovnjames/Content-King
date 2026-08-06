@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runScout } from '../workers/scout/src/stage';
 import { forgeSignal, N_VARIANTS } from '../workers/forge/src/stage';
 import { renderDraft } from '../workers/render/src/stage';
-import { approvePost, dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
+import { dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
 import { approveReply, runEngage } from '../workers/engage/src/stage';
 import { count, makeCtx, resetDb, setGenerousRates, type TestCtx } from './helpers';
 import type { Env } from '../shared/types';
@@ -11,14 +11,16 @@ const T0 = Date.UTC(2026, 2, 2, 10, 0, 0);
 const T1 = T0 + 48 * 3_600_000; // dispatch
 const T2 = T1 + 2 * 3_600_000; //  engage
 
-/** Drive one signal to 4 posted posts. */
+// mock: 4 comments per post (question, praise, spam, our own comment)
+const COMMENTS_PER_POST = 4;
+const REPLYABLE_PER_POST = 3; // everything except our own comment (loop guard)
+
+/** Drive one signal to 4 posted posts (autonomous mode: no approvals needed). */
 async function postFourPosts(ctx: TestCtx, env: Env): Promise<void> {
   await runScout(env, T0);
   await forgeSignal(env, ctx.qIdeate.msgs[0]!.signalId, T0);
   for (const m of ctx.qRender.drain()) await renderDraft(env, m.draftId);
   for (const m of ctx.qSchedule.drain()) await schedulePost(env, m.draftId, T0);
-  const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
-  for (const p of pending.results ?? []) await approvePost(env, p.id);
   await dispatchDue(env, T1);
 }
 
@@ -29,7 +31,7 @@ async function setReplyRates(env: Env, perHour: number, perDay: number): Promise
 }
 
 describe('engage: automated responses to engagement', () => {
-  it('ingests comments, skips spam + own comments, gates replies for review, then posts them via the governor', async () => {
+  it('autonomous default: ingests comments, replies to everything except our own, sends in the same run', async () => {
     const ctx = makeCtx();
     const { env } = ctx;
     await resetDb(env);
@@ -39,26 +41,43 @@ describe('engage: automated responses to engagement', () => {
     await postFourPosts(ctx, env);
     expect(await count(env, 'posts')).toBe(N_VARIANTS);
 
-    // pass 1: ingest + draft; replies held for human review, nothing sent
-    const first = await runEngage(env, T2);
-    expect(first.commentsNew).toBe(N_VARIANTS * 4); // 4 mock comments per post
-    expect(first.repliesDrafted).toBe(N_VARIANTS * 2); // spam + own comment are skipped
-    expect(first.posted).toBe(0);
-    const skipped = await env.DB.prepare("SELECT COUNT(*) AS c FROM comments WHERE classification='skip'").first<{ c: number }>();
-    expect(skipped?.c).toBe(N_VARIANTS * 2);
-    expect(await count(env, 'replies')).toBe(N_VARIANTS * 2);
-    const held = await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='pending_review'").first<{ c: number }>();
-    expect(held?.c).toBe(N_VARIANTS * 2); // review gate default ON
+    const result = await runEngage(env, T2);
+    expect(result.commentsNew).toBe(N_VARIANTS * COMMENTS_PER_POST);
+    expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST); // spam+hostile included, own excluded
+    expect(result.posted).toBe(N_VARIANTS * REPLYABLE_PER_POST); // no review gate: sent immediately
 
-    // approve everything, pass 2 sends
-    const pendingReplies = await env.DB.prepare("SELECT id FROM replies WHERE status='pending_review'").all<{ id: string }>();
-    for (const r of pendingReplies.results ?? []) expect(await approveReply(env, r.id)).toBe(true);
-    const second = await runEngage(env, T2 + 60_000);
-    expect(second.posted).toBe(N_VARIANTS * 2);
+    const own = await env.DB.prepare("SELECT COUNT(*) AS c FROM comments WHERE classification='own'").first<{ c: number }>();
+    expect(own?.c).toBe(N_VARIANTS); // own comments never replied to (self-loop guard)
     const posted = await env.DB.prepare(
       "SELECT COUNT(*) AS c FROM replies WHERE status='posted' AND external_id IS NOT NULL"
     ).first<{ c: number }>();
-    expect(posted?.c).toBe(N_VARIANTS * 2);
+    expect(posted?.c).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+  });
+
+  it('review gate and spam filter still work as opt-ins', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await resetDb(env);
+    await setGenerousRates(env);
+    await setReplyRates(env, 100, 100);
+    await env.CONFIG.put('cfg:reply_mode:facebook', 'on');
+    await env.CONFIG.put('cfg:reply_mode:tiktok', 'on');
+    await env.CONFIG.put('cfg:reply_filter', 'on');
+    try {
+      await postFourPosts(ctx, env);
+      const first = await runEngage(env, T2);
+      expect(first.repliesDrafted).toBe(N_VARIANTS * 2); // filter on: spam skipped, question+praise kept
+      expect(first.posted).toBe(0); // gate on: held for review
+      const pendingReplies = await env.DB.prepare("SELECT id FROM replies WHERE status='pending_review'").all<{ id: string }>();
+      expect(pendingReplies.results?.length).toBe(N_VARIANTS * 2);
+      for (const r of pendingReplies.results ?? []) expect(await approveReply(env, r.id)).toBe(true);
+      const second = await runEngage(env, T2 + 60_000);
+      expect(second.posted).toBe(N_VARIANTS * 2);
+    } finally {
+      await env.CONFIG.delete('cfg:reply_mode:facebook');
+      await env.CONFIG.delete('cfg:reply_mode:tiktok');
+      await env.CONFIG.delete('cfg:reply_filter');
+    }
   });
 
   it('is idempotent: replaying engage creates zero duplicate comments or replies', async () => {
@@ -84,18 +103,16 @@ describe('engage: automated responses to engagement', () => {
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
-    await setReplyRates(env, 2, 10);
-    await env.CONFIG.put('cfg:reply_mode:facebook', 'off'); // no review gate for this test
-    await env.CONFIG.put('cfg:reply_mode:tiktok', 'off');
+    await setReplyRates(env, 2, 1000); // high day cap: only the hourly budget binds here
 
     await postFourPosts(ctx, env);
     // fresh hour bucket, but still inside the 7-day comment lookback
     const t = T2 + 5 * 3_600_000;
     const result = await runEngage(env, t);
-    expect(result.repliesDrafted).toBe(8);
+    expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
     expect(result.posted).toBe(2); // per-hour budget
-    expect(result.deferred).toBe(6); // left scheduled for the next cron
+    expect(result.deferred).toBe(N_VARIANTS * REPLYABLE_PER_POST - 2); // left scheduled for the next cron
     const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='scheduled'").first<{ c: number }>();
-    expect(scheduled?.c).toBe(6);
+    expect(scheduled?.c).toBe(N_VARIANTS * REPLYABLE_PER_POST - 2);
   });
 });

@@ -1,9 +1,10 @@
 import type { CommentClassification } from '../../../shared/types';
 
 /**
- * Cheap deterministic comment triage. Anything spammy, hostile or self-authored
- * is skipped — we never engage with bait. LLM only writes the reply text for
- * comments that pass this gate, so classification costs nothing.
+ * Cheap deterministic comment triage. Labels are always recorded; whether
+ * spam/hostile comments get replies is a KV toggle (cfg:reply_filter,
+ * default off = reply to everything). Our own comments are always 'own' —
+ * replying to ourselves would loop forever, so that skip is structural.
  */
 
 const SPAM_RE =
@@ -12,11 +13,11 @@ const HOSTILE_RE = /(scam|fraud|idiot|stupid|trash|garbage|hate (this|you)|worst
 const QUESTION_RE = /\?|^(how|what|why|when|where|which|does|can|could|do|is|are|will|would)\b/i;
 
 export function classifyComment(text: string, isOwn: boolean): CommentClassification {
-  if (isOwn) return 'skip';
+  if (isOwn) return 'own';
   const t = text.trim();
-  if (t.length < 2) return 'skip';
-  if (SPAM_RE.test(t)) return 'skip';
-  if (HOSTILE_RE.test(t)) return 'skip'; // never argue in public, never feed trolls
+  if (t.length < 2) return 'spam';
+  if (SPAM_RE.test(t)) return 'spam';
+  if (HOSTILE_RE.test(t)) return 'hostile';
   if (QUESTION_RE.test(t)) return 'question';
   return 'appreciation';
 }

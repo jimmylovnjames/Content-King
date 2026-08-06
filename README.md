@@ -32,11 +32,21 @@ npm run typecheck
 
 Provisioning, secrets, deployment and operations: see `docs/RUNBOOK.md` and `SECRETS.md`.
 
-## Guardrails baked in
+## Autonomous mode (current defaults)
 
-- Official platform APIs only; no scraping, no engagement *manipulation* (no auto-follow/like/DM), one account per platform.
-- Automated comment replies happen only on **our own posts**, skip spam/hostile comments, max one reply per comment, and are Facebook-only in real mode (TikTok has no official comment API for standard apps).
-- Human review gate on publish **and** on auto-replies (default ON) with one-tap approve.
-- Every post needs a slot from `RateGovernorDO` (per-hour/per-day budgets, spacing + jitter).
-- KV-backed daily spend ceiling — hard stop + push notification at 80%.
-- NZ Privacy Act 2020 / GDPR: provenance on every enriched field, `/leads/forget` deletion endpoint.
+The loop runs fully hands-off: **no review gates** (posts and replies publish automatically),
+**no signal floor** (velocity floor 0), **no reply filtering** (every comment gets a reply
+except our own — that would self-loop), and generous posting/reply budgets. Everything is an
+opt-in KV toggle if you ever want a gate back (`cfg:review_mode:<p>`, `cfg:reply_mode:<p>`,
+`cfg:reply_filter`, `cfg:velocity_floor`) — no redeploy needed.
+
+What remains, and why:
+
+- **Daily spend ceiling** (`DAILY_BUDGET_USD`, default $10/day) — hard stop + push at 80%.
+  Kept because removing it risks unbounded LLM/enrichment spend; raising it is one var.
+- **RateGovernorDO throttle** — loose defaults (fb 10 posts/h, 60 replies/h), but the slot
+  mechanism stays: it's what keeps the account under platform API rate limits and out of
+  automated-behavior flags. Set any numbers via `cfg:rate:<p>` / `cfg:reply_rate:<p>`.
+- **Official APIs only** — TikTok exposes no comment/engager API to standard apps, so those
+  paths no-op on TikTok; there is no API-side way around that.
+- `/leads/forget` + provenance fields — legally required (NZ Privacy Act / GDPR), costs nothing.

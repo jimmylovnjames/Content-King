@@ -64,16 +64,26 @@ export interface ReplySpec {
   postHook: string;
   commentText: string;
   authorHandle: string;
-  classification: 'question' | 'appreciation';
+  classification: 'question' | 'appreciation' | 'spam' | 'hostile';
 }
 
 const REPLY_COST_PER_CALL_USD = 0.001;
 
 function mockReply(spec: ReplySpec): string {
-  if (spec.classification === 'question') {
-    return `Great question — short answer: yes. We're putting together a follow-up on exactly this, keep an eye on the page.`;
+  switch (spec.classification) {
+    case 'question':
+      return `Great question — short answer: yes. We're putting together a follow-up on exactly this, keep an eye on the page.`;
+    case 'appreciation':
+      return `Appreciate that, ${spec.authorHandle}! More like this coming soon.`;
+    case 'hostile':
+      return `Fair to be skeptical — happy to hear what didn't land for you.`;
+    case 'spam':
+      return `Thanks for stopping by.`;
+    default: {
+      const exhaustive: never = spec.classification;
+      throw new Error(`unknown classification ${String(exhaustive)}`);
+    }
   }
-  return `Appreciate that, ${spec.authorHandle}! More like this coming soon.`;
 }
 
 /**
@@ -90,6 +100,8 @@ export async function generateReply(env: Env, spec: ReplySpec): Promise<{ text: 
 Rules (hard):
 - <= 250 characters, warm and specific, match the commenter's energy.
 - Questions: answer honestly in one or two sentences; if we genuinely can't answer, say we'll cover it in a future post.
+- Hostile comments: stay calm and generous, acknowledge the criticism, never get defensive.
+- Spam comments: one short neutral acknowledgement, give the spam no oxygen.
 - Never include links, hashtags, or emojis. Never argue, never make promises or claims we can't back.
 - No medical, financial or legal advice. Never ask users to DM us and never mention DMing them.
 - Do not repeat the commenter's words back verbatim.`;

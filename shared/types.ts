@@ -143,7 +143,7 @@ export interface LeadRow {
   enriched_at: number;
 }
 
-export type CommentClassification = 'question' | 'appreciation' | 'skip';
+export type CommentClassification = 'question' | 'appreciation' | 'spam' | 'hostile' | 'own';
 
 export interface CommentRow {
   id: string;

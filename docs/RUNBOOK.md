@@ -56,14 +56,15 @@ Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance
 
 ## Day-to-day operation
 
-- **Review queue (human gate, default ON):** open `https://<dispatch>/review?token=<REVIEW_TOKEN>`
-  on your phone; one tap approves or rejects. Turn the gate off per platform once trusted:
-  `wrangler kv key put --binding CONFIG "cfg:review_mode:facebook" "off"`.
-- **Auto-reply review (default ON):** `https://<engage>/review?token=<REVIEW_TOKEN>` shows each
-  comment with the drafted reply; one tap sends or discards. Turn off per platform with
-  `cfg:reply_mode:<platform> = off` once the tone is trusted. Rules baked in: replies only on
-  our own posts, spam/hostile comments skipped, one reply per comment max, no links/DMs.
-  Real-mode replies are **Facebook-only** — TikTok exposes no comment API to standard apps.
+- **Autonomous mode (default):** posts and replies publish automatically with no approval.
+  The review UIs still exist as opt-ins — enable per platform with
+  `wrangler kv key put --binding CONFIG "cfg:review_mode:facebook" "on"` (posts) or
+  `cfg:reply_mode:facebook = "on"` (replies), then use
+  `https://<dispatch>/review?token=<REVIEW_TOKEN>` / `https://<engage>/review?token=...`.
+- **Auto-replies** answer every comment (including spam/hostile — enable `cfg:reply_filter = "on"`
+  to skip those). Our own comments are never replied to (self-loop guard). One reply per
+  comment max. Real-mode replies are **Facebook-only** — TikTok exposes no comment API to
+  standard apps.
 - **Dashboard:** `https://<pulse>/dashboard` — last 20 posts + scores, arm beliefs, lead
   counts, spend today.
 - **Health:** every worker serves `/health` → `{ok, version, ts}`.
@@ -75,11 +76,12 @@ Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance
 | Key | Default | Meaning |
 |---|---|---|
 | `cfg:weights` | `{"saves":4,"shares":4,"comments":2,"likes":1,"watch":2}` | engagement score weights |
-| `cfg:velocity_floor` | `1` | min velocity for a signal to enter the pipeline |
-| `cfg:review_mode:<platform>` | `on` | human gate per platform |
-| `cfg:rate:<platform>` | fb `2/h 8/day 20m`, tt `1/h 4/day 60m` | RateGovernorDO budgets |
-| `cfg:reply_mode:<platform>` | `on` | human gate on auto-replies |
-| `cfg:reply_rate:<platform>` | fb `20/h 100/day 45s`, tt `10/h 50/day 90s` | reply budgets (DO instance `<platform>:main:replies`) |
+| `cfg:velocity_floor` | `0` (everything flows) | min velocity for a signal to enter the pipeline |
+| `cfg:review_mode:<platform>` | `off` (autonomous) | opt-in human gate on posts |
+| `cfg:rate:<platform>` | fb `10/h 48/day 5m`, tt `6/h 24/day 10m` | RateGovernorDO budgets |
+| `cfg:reply_mode:<platform>` | `off` (autonomous) | opt-in human gate on auto-replies |
+| `cfg:reply_filter` | `off` (reply to everything) | opt-in skip of spam/hostile comments |
+| `cfg:reply_rate:<platform>` | fb `60/h 500/day 10s`, tt `30/h 200/day 20s` | reply budgets (DO instance `<platform>:main:replies`) |
 
 ## Budget
 

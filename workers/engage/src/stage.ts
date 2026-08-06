@@ -1,5 +1,5 @@
 import { budgetOk } from '../../../shared/budget';
-import { getReplyRateConfig, isReplyReviewMode } from '../../../shared/kvconfig';
+import { getReplyRateConfig, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
 import { generateReply } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { ntfy } from '../../../shared/ntfy';
@@ -11,12 +11,13 @@ import type { CommentRow, Env, Platform, PostRow, ReplyRow } from '../../../shar
 /**
  * engage: automated responses to engagement on OUR OWN posts.
  *
- * Guardrails (hard):
- * - Replies only, only on our own posts, only via official APIs. No DMs, no
- *   auto-likes/follows, never other people's content.
- * - Spam/hostile comments are skipped, never engaged.
+ * Autonomous mode (current defaults): replies go out with no review and no
+ * spam filtering. Both are opt-in KV toggles (cfg:reply_mode / cfg:reply_filter).
+ *
+ * Structural invariants that always hold (correctness, not policy):
+ * - Replies only, on our own posts, via official APIs (no API = no action).
+ * - Own comments are never replied to — that would self-loop forever.
  * - One reply per comment, ever (UNIQUE comment_id).
- * - Human review gate per platform, default ON (cfg:reply_mode:<platform>).
  * - Every reply needs a RateGovernorDO slot from `<platform>:<account>:replies`.
  */
 
@@ -78,12 +79,13 @@ async function ingestComments(env: Env, now: number): Promise<number> {
  * a worker killed mid-run just re-selects the same comments next cron.
  */
 async function draftReplies(env: Env, now: number): Promise<number> {
+  const filterOn = await isReplyFilterOn(env);
   const pending = await env.DB.prepare(
     `SELECT c.*, d.hook AS post_hook
      FROM comments c
      JOIN posts p ON p.id = c.post_id
      JOIN drafts d ON d.id = p.draft_id
-     WHERE c.classification != 'skip'
+     WHERE c.classification != 'own'
        AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.comment_id = c.id)
      LIMIT 50`
   ).all<CommentRow & { post_hook: string }>();
@@ -91,7 +93,8 @@ async function draftReplies(env: Env, now: number): Promise<number> {
   let drafted = 0;
   for (const c of pending.results ?? []) {
     if (!(await budgetOk(env, 'engage'))) break;
-    if (c.classification === 'skip') continue;
+    if (c.classification === 'own') continue;
+    if (filterOn && (c.classification === 'spam' || c.classification === 'hostile')) continue;
     const reply = await generateReply(env, {
       platform: c.platform,
       postHook: c.post_hook,

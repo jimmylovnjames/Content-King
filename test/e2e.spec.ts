@@ -39,12 +39,11 @@ describe('MOCK=1 end-to-end loop', () => {
     for (const m of renderMsgs) expect(await renderDraft(env, m.draftId)).toBe('done');
     expect(await count(env, 'assets')).toBe(N_VARIANTS);
 
-    // [4] dispatch — review gate defaults ON, then approve + post
+    // [4] dispatch — autonomous mode: no review gate, straight to scheduled
     for (const m of ctx.qSchedule.drain()) expect(await schedulePost(env, m.draftId, T0)).toBe('created');
     expect(await count(env, 'posts')).toBe(N_VARIANTS);
-    const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
-    expect(pending.results?.length).toBe(N_VARIANTS); // human gate held everything
-    for (const p of pending.results ?? []) expect(await approvePost(env, p.id)).toBe(true);
+    const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='scheduled'").first<{ c: number }>();
+    expect(scheduled?.c).toBe(N_VARIANTS); // nothing held for approval
 
     const tally = await dispatchDue(env, T1);
     expect(tally.posted).toBe(N_VARIANTS);
@@ -105,13 +104,34 @@ describe('MOCK=1 end-to-end loop', () => {
     await forgeSignal(env, msg.signalId, T0);
     for (const m of ctx.qRender.drain()) await renderDraft(env, m.draftId);
     for (const m of ctx.qSchedule.drain()) await schedulePost(env, m.draftId, T0);
-    const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
-    for (const p of pending.results ?? []) await approvePost(env, p.id);
 
     const tally = await dispatchDue(env, tDispatch);
     expect(tally.posted).toBe(1); // one slot granted...
     expect(tally.deferred).toBe(3); // ...everything else denied by the DO and pushed out
     const deferred = await env.DB.prepare("SELECT scheduled_at FROM posts WHERE status='scheduled'").all<{ scheduled_at: number }>();
     for (const row of deferred.results ?? []) expect(row.scheduled_at).toBeGreaterThan(tDispatch);
+  });
+
+  it('review gate is still available as an opt-in per platform', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await resetDb(env);
+    await setGenerousRates(env);
+    await env.CONFIG.put('cfg:review_mode:facebook', 'on');
+    await env.CONFIG.put('cfg:review_mode:tiktok', 'on');
+    try {
+      await runScout(env, T0);
+      await forgeSignal(env, ctx.qIdeate.msgs[0]!.signalId, T0);
+      for (const m of ctx.qRender.drain()) await renderDraft(env, m.draftId);
+      for (const m of ctx.qSchedule.drain()) await schedulePost(env, m.draftId, T0);
+      const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
+      expect(pending.results?.length).toBe(N_VARIANTS); // gate holds everything when enabled
+      expect(await approvePost(env, pending.results![0]!.id)).toBe(true);
+      const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='scheduled'").first<{ c: number }>();
+      expect(scheduled?.c).toBe(1);
+    } finally {
+      await env.CONFIG.delete('cfg:review_mode:facebook');
+      await env.CONFIG.delete('cfg:review_mode:tiktok');
+    }
   });
 });

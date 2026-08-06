@@ -27,10 +27,12 @@ export interface RateConfig {
   jitterMs: number;
 }
 
-// ASSUMPTION: conservative defaults well inside published platform limits.
+// Autonomous-mode defaults: loose, but still throttled enough to stay under
+// platform API rate limits (this protects the account, not the content).
+// Set any numbers you want via cfg:rate:<platform> in KV — no redeploy.
 export const DEFAULT_RATE: Record<Platform, RateConfig> = {
-  facebook: { perHour: 2, perDay: 8, minSpacingMs: 20 * 60_000, jitterMs: 5 * 60_000 },
-  tiktok: { perHour: 1, perDay: 4, minSpacingMs: 60 * 60_000, jitterMs: 10 * 60_000 },
+  facebook: { perHour: 10, perDay: 48, minSpacingMs: 5 * 60_000, jitterMs: 2 * 60_000 },
+  tiktok: { perHour: 6, perDay: 24, minSpacingMs: 10 * 60_000, jitterMs: 5 * 60_000 },
 };
 
 export async function getWeights(env: Env): Promise<EngagementWeights> {
@@ -41,12 +43,13 @@ export async function getWeights(env: Env): Promise<EngagementWeights> {
 export async function getVelocityFloor(env: Env): Promise<number> {
   const raw = await env.CONFIG.get('cfg:velocity_floor');
   const n = raw ? Number(raw) : NaN;
-  return Number.isFinite(n) ? n : 1; // ASSUMPTION: default floor of 1 mention/hour delta
+  return Number.isFinite(n) ? n : 0; // autonomous default: everything flows; raise via KV to filter
 }
 
+/** Human gate on publish. Autonomous default: OFF. Set cfg:review_mode:<p> = "on" to enable. */
 export async function isReviewMode(env: Env, platform: Platform): Promise<boolean> {
   const raw = await env.CONFIG.get(`cfg:review_mode:${platform}`);
-  return raw !== 'off'; // default ON
+  return raw === 'on';
 }
 
 export async function getRateConfig(env: Env, platform: Platform): Promise<RateConfig> {
@@ -56,11 +59,11 @@ export async function getRateConfig(env: Env, platform: Platform): Promise<RateC
 
 // ---- automated engagement responses ----
 
-// ASSUMPTION: replies can be more frequent than posts, but still governed —
-// a page that answers 20 comments/hour looks human; 200 does not.
+// Autonomous-mode reply budgets: enough headroom to answer every comment on a
+// busy day while staying under API rate limits. Tune via cfg:reply_rate:<p>.
 export const DEFAULT_REPLY_RATE: Record<Platform, RateConfig> = {
-  facebook: { perHour: 20, perDay: 100, minSpacingMs: 45_000, jitterMs: 30_000 },
-  tiktok: { perHour: 10, perDay: 50, minSpacingMs: 90_000, jitterMs: 60_000 },
+  facebook: { perHour: 60, perDay: 500, minSpacingMs: 10_000, jitterMs: 10_000 },
+  tiktok: { perHour: 30, perDay: 200, minSpacingMs: 20_000, jitterMs: 15_000 },
 };
 
 export async function getReplyRateConfig(env: Env, platform: Platform): Promise<RateConfig> {
@@ -68,8 +71,18 @@ export async function getReplyRateConfig(env: Env, platform: Platform): Promise<
   return { ...DEFAULT_REPLY_RATE[platform], ...((raw as Partial<RateConfig>) ?? {}) };
 }
 
-/** Human gate on auto-replies, default ON (same philosophy as post review). */
+/** Human gate on auto-replies. Autonomous default: OFF. Set cfg:reply_mode:<p> = "on" to enable. */
 export async function isReplyReviewMode(env: Env, platform: Platform): Promise<boolean> {
   const raw = await env.CONFIG.get(`cfg:reply_mode:${platform}`);
-  return raw !== 'off';
+  return raw === 'on';
+}
+
+/**
+ * Spam/hostile comment filter for auto-replies. Autonomous default: OFF
+ * (reply to everything). Set cfg:reply_filter = "on" to skip spam + hostile.
+ * Own comments are always skipped regardless — replying to ourselves would loop.
+ */
+export async function isReplyFilterOn(env: Env): Promise<boolean> {
+  const raw = await env.CONFIG.get('cfg:reply_filter');
+  return raw === 'on';
 }
