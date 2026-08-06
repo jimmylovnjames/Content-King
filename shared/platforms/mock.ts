@@ -1,5 +1,5 @@
 import { seedFromString, seededRng } from '../util';
-import type { PlatformAdapter, PublishResult, RawEngager } from './adapter';
+import type { PlatformAdapter, PublishResult, RawComment, RawEngager } from './adapter';
 import type { AssetRow, DraftRow, Env, MetricsSnapshot, Platform, PostRow } from '../types';
 
 /**
@@ -70,6 +70,48 @@ export function mockAdapter(platform: Platform): PlatformAdapter {
       // Every post attracts the first ICP-looking engager plus a random slice.
       const extra = pool.slice(1).filter(() => rng() > 0.4);
       return [pool[0]!, ...extra];
+    },
+
+    async fetchComments(_env: Env, post: PostRow): Promise<RawComment[]> {
+      // Deterministic mix: a question, praise, spam, and one of our own replies.
+      return [
+        {
+          externalCommentId: `${post.id}_c1`,
+          authorUid: `${platform}_u_1001`,
+          authorHandle: 'sam.ops',
+          text: 'Does this work for small pages too?',
+          createdAt: post.posted_at,
+          isOwn: false,
+        },
+        {
+          externalCommentId: `${post.id}_c2`,
+          authorUid: `${platform}_u_1002`,
+          authorHandle: 'jules.builds',
+          text: 'Love this, super useful!',
+          createdAt: post.posted_at,
+          isOwn: false,
+        },
+        {
+          externalCommentId: `${post.id}_c3`,
+          authorUid: `${platform}_u_9999`,
+          authorHandle: 'spamlord',
+          text: 'Get 10k free followers, check my profile!! http://sketchy.example',
+          createdAt: post.posted_at,
+          isOwn: false,
+        },
+        {
+          externalCommentId: `${post.id}_c4`,
+          authorUid: `${platform}_page_self`,
+          authorHandle: 'our.page',
+          text: 'Thanks all!',
+          createdAt: post.posted_at,
+          isOwn: true,
+        },
+      ];
+    },
+
+    async postReply(_env: Env, _post: PostRow, externalCommentId: string, _text: string): Promise<{ externalId: string }> {
+      return { externalId: `mock_reply_${externalCommentId}` };
     },
   };
 }

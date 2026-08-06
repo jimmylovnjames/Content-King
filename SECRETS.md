@@ -6,12 +6,12 @@ external call is stubbed and the whole loop runs green.
 
 | Secret | Workers | Where to get it | What breaks without it |
 |---|---|---|---|
-| `OPENAI_API_KEY` | forge | platform.openai.com → API keys | forge throws on real runs; no drafts are generated (MOCK unaffected) |
-| `FB_PAGE_ID` | dispatch, pulse, harvest | Your Facebook Page → About → Page ID (or Graph Explorer `me/accounts`) | Facebook publishing, metrics and engager collection all fail |
-| `FB_PAGE_ACCESS_TOKEN` | dispatch, pulse, harvest | developers.facebook.com → your app → Graph API Explorer → Page token with `pages_manage_posts`, `pages_read_engagement`. Exchange for a long-lived token | Same as above. Tokens expire — see RUNBOOK for rotation |
+| `OPENAI_API_KEY` | forge, engage | platform.openai.com → API keys | forge throws on real runs; engage can't draft replies (MOCK unaffected) |
+| `FB_PAGE_ID` | dispatch, pulse, harvest, engage | Your Facebook Page → About → Page ID (or Graph Explorer `me/accounts`) | Facebook publishing, metrics, engager collection and auto-replies all fail |
+| `FB_PAGE_ACCESS_TOKEN` | dispatch, pulse, harvest, engage | developers.facebook.com → your app → Graph API Explorer → Page token with `pages_manage_posts`, `pages_read_engagement`, `pages_manage_engagement`. Exchange for a long-lived token | Same as above. Tokens expire — see RUNBOOK for rotation |
 | `TIKTOK_ACCESS_TOKEN` | dispatch, pulse | developers.tiktok.com → your app → OAuth with `video.publish` (Content Posting API) | TikTok publishing and metrics fail |
 | `NTFY_TOPIC` | all | Pick a private topic name at ntfy.sh (subscribe in the ntfy app) | You get no failure/budget/lead notifications; pipeline still runs |
-| `REVIEW_TOKEN` | dispatch | Generate yourself: `openssl rand -hex 24` | `/review`, `/approve`, `/reject` return 403 (except in MOCK), so nothing can be approved |
+| `REVIEW_TOKEN` | dispatch, engage | Generate yourself: `openssl rand -hex 24` | `/review`, `/approve`, `/reject` return 403 on both workers (except in MOCK), so nothing can be approved |
 | `ENRICH_API_KEY` | harvest | Your chosen B2B enrichment vendor (Apollo/Clearbit-style) | Paid enrichment tier is skipped; leads keep whatever confidence the free tiers reached |
 | `OUTBOUND_WEBHOOK_URL` | harvest | Your CRM / outreach tool inbound webhook | Qualified leads are logged + notified but not pushed anywhere |
 
@@ -24,7 +24,11 @@ external call is stubbed and the whole loop runs green.
   so TikTok engager harvesting is intentionally not implemented — we don't scrape.
 - **Facebook works in dev mode for pages you admin.** `pages_manage_posts` on your own page
   needs no review while your app is in dev mode with you as admin. App Review is only needed
-  if other people's pages will be managed.
+  if other people's pages will be managed. Comment replies (the engage worker) use the same
+  page token — add `pages_manage_engagement` to its scopes.
+- **TikTok comment replies are not possible for standard developer apps** — comment
+  management lives in TikTok's gated Business/Research API tiers. The engage worker skips
+  TikTok in real mode (works in MOCK); no scraping workaround is or will be used.
 - Facebook does not expose **saves**; TikTok's Display API does not expose **saves** or
   **watch-through**. The engagement score weights handle missing fields gracefully (they
   contribute 0).

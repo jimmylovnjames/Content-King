@@ -1,5 +1,5 @@
 import { log } from '../log';
-import { caption, type PlatformAdapter, type PublishResult, type RawEngager } from './adapter';
+import { caption, type PlatformAdapter, type PublishResult, type RawComment, type RawEngager } from './adapter';
 import type { AssetRow, DraftRow, Env, MetricsSnapshot, PostRow } from '../types';
 
 /**
@@ -117,5 +117,31 @@ export const facebookAdapter: PlatformAdapter = {
       if (c.from) out.push({ externalUid: c.from.id, handle: c.from.name, displayName: c.from.name });
     }
     return out;
+  },
+
+  async fetchComments(env: Env, post: PostRow): Promise<RawComment[]> {
+    const { pageId, token } = requireFb(env);
+    const id = post.external_id;
+    if (!id) return [];
+    const r = await gfetch<{
+      data: { id: string; from?: { id: string; name: string }; message?: string; created_time?: string }[];
+    }>(`${G}/${id}/comments?fields=id,from,message,created_time&limit=100&access_token=${token}`);
+    return r.data
+      .filter((c) => c.message)
+      .map((c) => ({
+        externalCommentId: c.id,
+        authorUid: c.from?.id ?? 'unknown',
+        authorHandle: c.from?.name ?? 'unknown',
+        text: c.message ?? '',
+        createdAt: c.created_time ? Date.parse(c.created_time) : null,
+        isOwn: c.from?.id === pageId,
+      }));
+  },
+
+  async postReply(env: Env, _post: PostRow, externalCommentId: string, text: string): Promise<{ externalId: string }> {
+    const { token } = requireFb(env);
+    const body = new URLSearchParams({ message: text, access_token: token });
+    const r = await gfetch<{ id: string }>(`${G}/${externalCommentId}/comments`, { method: 'POST', body });
+    return { externalId: r.id };
   },
 };

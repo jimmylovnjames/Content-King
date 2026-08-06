@@ -143,6 +143,37 @@ export interface LeadRow {
   enriched_at: number;
 }
 
+export type CommentClassification = 'question' | 'appreciation' | 'skip';
+
+export interface CommentRow {
+  id: string;
+  post_id: string;
+  platform: Platform;
+  external_comment_id: string;
+  author_uid: string;
+  author_handle: string;
+  text: string;
+  classification: CommentClassification;
+  created_at: number | null;
+  fetched_at: number;
+}
+
+export type ReplyStatus = 'pending_review' | 'scheduled' | 'posting' | 'posted' | 'failed' | 'rejected';
+
+export interface ReplyRow {
+  id: string;
+  comment_id: string;
+  post_id: string;
+  platform: Platform;
+  text: string;
+  status: ReplyStatus;
+  external_id: string | null;
+  posted_at: number | null;
+  error: string | null;
+  attempts: number;
+  created_at: number;
+}
+
 export type Platform = 'facebook' | 'tiktok';
 
 export const PLATFORM_LIST: Platform[] = ['facebook', 'tiktok'];

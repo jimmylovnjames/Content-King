@@ -53,7 +53,7 @@ export function makeCtx(): TestCtx {
 
 /** Wipe all tables (FK-safe order) so each test starts from a clean slate. */
 export async function resetDb(env: Env): Promise<void> {
-  const order = ['metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
+  const order = ['replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
   for (const t of order) await env.DB.prepare(`DELETE FROM ${t}`).run();
 }
 
@@ -63,7 +63,7 @@ export async function count(env: Env, table: string): Promise<number> {
 }
 
 export async function allCounts(env: Env): Promise<Record<string, number>> {
-  const tables = ['signals', 'drafts', 'assets', 'posts', 'metrics', 'engagers', 'leads', 'experiments', 'learnings'];
+  const tables = ['signals', 'drafts', 'assets', 'posts', 'metrics', 'engagers', 'leads', 'experiments', 'learnings', 'comments', 'replies'];
   const out: Record<string, number> = {};
   for (const t of tables) out[t] = await count(env, t);
   return out;

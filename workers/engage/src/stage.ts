@@ -1,0 +1,221 @@
+import { budgetOk } from '../../../shared/budget';
+import { getReplyRateConfig, isReplyReviewMode } from '../../../shared/kvconfig';
+import { generateReply } from '../../../shared/llm';
+import { log } from '../../../shared/log';
+import { ntfy } from '../../../shared/ntfy';
+import { getAdapter } from '../../../shared/platforms';
+import { detId } from '../../../shared/util';
+import { classifyComment } from './classify';
+import type { CommentRow, Env, Platform, PostRow, ReplyRow } from '../../../shared/types';
+
+/**
+ * engage: automated responses to engagement on OUR OWN posts.
+ *
+ * Guardrails (hard):
+ * - Replies only, only on our own posts, only via official APIs. No DMs, no
+ *   auto-likes/follows, never other people's content.
+ * - Spam/hostile comments are skipped, never engaged.
+ * - One reply per comment, ever (UNIQUE comment_id).
+ * - Human review gate per platform, default ON (cfg:reply_mode:<platform>).
+ * - Every reply needs a RateGovernorDO slot from `<platform>:<account>:replies`.
+ */
+
+const ACCOUNT = 'main';
+const LOOKBACK_MS = 7 * 24 * 3_600_000;
+const MAX_ATTEMPTS = 3;
+
+export interface EngageResult {
+  commentsNew: number;
+  repliesDrafted: number;
+  posted: number;
+  deferred: number;
+  failed: number;
+}
+
+export async function runEngage(env: Env, now = Date.now()): Promise<EngageResult> {
+  const ingest = await ingestComments(env, now);
+  const drafted = await draftReplies(env, now);
+  const send = await postDueReplies(env, now);
+  const out = { commentsNew: ingest, repliesDrafted: drafted, ...send };
+  log({ lvl: 'info', stage: 'engage.done', ...out });
+  return out;
+}
+
+/** Pull new comments on recent posts; dedupe on external comment id. */
+async function ingestComments(env: Env, now: number): Promise<number> {
+  const posts = await env.DB.prepare("SELECT * FROM posts WHERE status='posted' AND posted_at >= ?")
+    .bind(now - LOOKBACK_MS)
+    .all<PostRow>();
+  let inserted = 0;
+  for (const post of posts.results ?? []) {
+    const adapter = getAdapter(env, post.platform);
+    let comments;
+    try {
+      comments = await adapter.fetchComments(env, post);
+    } catch (e) {
+      log({ lvl: 'error', stage: 'engage.fetch', entity_id: post.id, err: String(e) });
+      continue;
+    }
+    for (const c of comments) {
+      const classification = classifyComment(c.text, c.isOwn);
+      const id = await detId('c', `${post.platform}:${c.externalCommentId}`);
+      const res = await env.DB.prepare(
+        `INSERT OR IGNORE INTO comments
+           (id, post_id, platform, external_comment_id, author_uid, author_handle, text, classification, created_at, fetched_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      )
+        .bind(id, post.id, post.platform, c.externalCommentId, c.authorUid, c.authorHandle, c.text, classification, c.createdAt, now)
+        .run();
+      if (res.meta.changes > 0) inserted++;
+    }
+  }
+  return inserted;
+}
+
+/**
+ * Draft replies for reply-worthy comments that don't have one yet.
+ * Selecting on "no reply row" (not on insert flags) makes this crash-safe:
+ * a worker killed mid-run just re-selects the same comments next cron.
+ */
+async function draftReplies(env: Env, now: number): Promise<number> {
+  const pending = await env.DB.prepare(
+    `SELECT c.*, d.hook AS post_hook
+     FROM comments c
+     JOIN posts p ON p.id = c.post_id
+     JOIN drafts d ON d.id = p.draft_id
+     WHERE c.classification != 'skip'
+       AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.comment_id = c.id)
+     LIMIT 50`
+  ).all<CommentRow & { post_hook: string }>();
+
+  let drafted = 0;
+  for (const c of pending.results ?? []) {
+    if (!(await budgetOk(env, 'engage'))) break;
+    if (c.classification === 'skip') continue;
+    const reply = await generateReply(env, {
+      platform: c.platform,
+      postHook: c.post_hook,
+      commentText: c.text,
+      authorHandle: c.author_handle,
+      classification: c.classification,
+    });
+    const status = (await isReplyReviewMode(env, c.platform)) ? 'pending_review' : 'scheduled';
+    const res = await env.DB.prepare(
+      `INSERT OR IGNORE INTO replies (id, comment_id, post_id, platform, text, status, attempts, created_at)
+       VALUES (?,?,?,?,?,?,0,?)`
+    )
+      .bind(await detId('r', c.id), c.id, c.post_id, c.platform, reply.text, status, now)
+      .run();
+    if (res.meta.changes > 0) {
+      drafted++;
+      log({ lvl: 'info', stage: 'engage.draft', entity_id: c.id, classification: c.classification, status });
+    }
+  }
+  return drafted;
+}
+
+// ---------- review gate ----------
+
+export async function approveReply(env: Env, replyId: string): Promise<boolean> {
+  const res = await env.DB.prepare("UPDATE replies SET status='scheduled' WHERE id = ? AND status='pending_review'").bind(replyId).run();
+  return res.meta.changes > 0;
+}
+
+export async function rejectReply(env: Env, replyId: string): Promise<boolean> {
+  const res = await env.DB.prepare("UPDATE replies SET status='rejected' WHERE id = ? AND status='pending_review'").bind(replyId).run();
+  return res.meta.changes > 0;
+}
+
+// ---------- sending, governed by the DO ----------
+
+interface SlotResult {
+  granted: boolean;
+  grantId?: string;
+  retryAfterMs?: number;
+  reason?: string;
+}
+
+async function acquireReplySlot(env: Env, platform: Platform, now: number): Promise<SlotResult> {
+  const cfg = await getReplyRateConfig(env, platform);
+  const stub = env.RATE_GOVERNOR.get(env.RATE_GOVERNOR.idFromName(`${platform}:${ACCOUNT}:replies`));
+  const res = await stub.fetch('https://do/acquire', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ config: cfg, now }),
+  });
+  return (await res.json()) as SlotResult;
+}
+
+async function reportReplySlot(env: Env, platform: Platform, grantId: string, ok: boolean, now: number): Promise<void> {
+  const stub = env.RATE_GOVERNOR.get(env.RATE_GOVERNOR.idFromName(`${platform}:${ACCOUNT}:replies`));
+  await stub.fetch('https://do/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ grantId, ok, now }),
+  });
+}
+
+async function postDueReplies(env: Env, now: number): Promise<{ posted: number; deferred: number; failed: number }> {
+  const due = await env.DB.prepare("SELECT * FROM replies WHERE status='scheduled' ORDER BY created_at LIMIT 20").all<ReplyRow>();
+  let posted = 0;
+  let deferred = 0;
+  let failed = 0;
+  const blockedPlatforms = new Set<Platform>();
+
+  for (const reply of due.results ?? []) {
+    if (blockedPlatforms.has(reply.platform)) {
+      deferred++;
+      continue;
+    }
+    const slot = await acquireReplySlot(env, reply.platform, now);
+    if (!slot.granted) {
+      // Budget exhausted for this platform: leave rows scheduled; next cron retries.
+      blockedPlatforms.add(reply.platform);
+      deferred++;
+      log({ lvl: 'info', stage: 'engage.defer', entity_id: reply.id, reason: slot.reason, retry_after_ms: slot.retryAfterMs });
+      continue;
+    }
+
+    // Claim so overlapping crons can't double-reply.
+    const claim = await env.DB.prepare("UPDATE replies SET status='posting' WHERE id = ? AND status='scheduled'")
+      .bind(reply.id)
+      .run();
+    if (claim.meta.changes === 0) {
+      await reportReplySlot(env, reply.platform, slot.grantId!, false, now);
+      continue;
+    }
+
+    const comment = await env.DB.prepare('SELECT * FROM comments WHERE id = ?').bind(reply.comment_id).first<CommentRow>();
+    const post = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(reply.post_id).first<PostRow>();
+    if (!comment || !post) {
+      await env.DB.prepare("UPDATE replies SET status='failed', error='comment/post missing' WHERE id = ?").bind(reply.id).run();
+      await reportReplySlot(env, reply.platform, slot.grantId!, false, now);
+      failed++;
+      continue;
+    }
+
+    try {
+      const adapter = getAdapter(env, reply.platform);
+      const result = await adapter.postReply(env, post, comment.external_comment_id, reply.text);
+      await env.DB.prepare("UPDATE replies SET status='posted', external_id = ?, posted_at = ?, error = NULL WHERE id = ?")
+        .bind(result.externalId, now, reply.id)
+        .run();
+      await reportReplySlot(env, reply.platform, slot.grantId!, true, now);
+      posted++;
+      log({ lvl: 'info', stage: 'engage.posted', entity_id: reply.id, external_id: result.externalId });
+    } catch (e) {
+      const err = String(e);
+      await reportReplySlot(env, reply.platform, slot.grantId!, false, now);
+      const attempts = reply.attempts + 1;
+      if (attempts >= MAX_ATTEMPTS) {
+        await env.DB.prepare("UPDATE replies SET status='failed', error = ?, attempts = ? WHERE id = ?").bind(err, attempts, reply.id).run();
+        await ntfy(env, `content-engine: reply failed (${reply.platform})`, `${reply.id}\n${err}`);
+        failed++;
+      } else {
+        await env.DB.prepare("UPDATE replies SET status='scheduled', error = ?, attempts = ? WHERE id = ?").bind(err, attempts, reply.id).run();
+      }
+      log({ lvl: 'error', stage: 'engage.post', entity_id: reply.id, err, attempts });
+    }
+  }
+  return { posted, deferred, failed };
+}

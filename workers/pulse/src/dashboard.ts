@@ -41,6 +41,8 @@ export async function dashboard(env: Env): Promise<Response> {
   const beliefs = await env.DB.prepare('SELECT dimension, arm, n, mean, stderr FROM learnings ORDER BY dimension, mean DESC').all<BeliefView>();
   const leadCount = (await env.DB.prepare('SELECT COUNT(*) AS c FROM leads').first<{ c: number }>())?.c ?? 0;
   const qualified = (await env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE status='qualified'").first<{ c: number }>())?.c ?? 0;
+  const repliesPosted = (await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='posted'").first<{ c: number }>())?.c ?? 0;
+  const repliesPending = (await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='pending_review'").first<{ c: number }>())?.c ?? 0;
   const spent = await spendToday(env);
   const budget = dailyBudgetUsd(env);
   const reviewBadges = await Promise.all(
@@ -86,6 +88,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;b
 <div class="cards" style="margin-top:12px">
   <div class="card"><div class="big">${(posts.results ?? []).length}</div><div class="lbl">recent posts</div></div>
   <div class="card"><div class="big">${leadCount}</div><div class="lbl">leads (${qualified} qualified)</div></div>
+  <div class="card"><div class="big">${repliesPosted}</div><div class="lbl">replies sent (${repliesPending} awaiting review)</div></div>
   <div class="card"><div class="big">$${spent.toFixed(2)}</div><div class="lbl">spend today / $${budget.toFixed(0)}</div><div class="spend"><div></div></div></div>
 </div>
 <h2>Last 20 posts</h2>

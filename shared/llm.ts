@@ -57,6 +57,71 @@ function mockCopy(spec: VariantSpec): GeneratedCopy {
   };
 }
 
+// ---- automated engagement replies ----
+
+export interface ReplySpec {
+  platform: Platform;
+  postHook: string;
+  commentText: string;
+  authorHandle: string;
+  classification: 'question' | 'appreciation';
+}
+
+const REPLY_COST_PER_CALL_USD = 0.001;
+
+function mockReply(spec: ReplySpec): string {
+  if (spec.classification === 'question') {
+    return `Great question — short answer: yes. We're putting together a follow-up on exactly this, keep an eye on the page.`;
+  }
+  return `Appreciate that, ${spec.authorHandle}! More like this coming soon.`;
+}
+
+/**
+ * Generate a public reply to a comment on OUR OWN post. Brand-safe rules are
+ * enforced in the prompt: no links, no arguments, no promises, no DMs-first,
+ * no medical/financial/legal advice, <= 250 chars.
+ */
+export async function generateReply(env: Env, spec: ReplySpec): Promise<{ text: string; model: string }> {
+  if (isMock(env)) return { text: mockReply(spec), model: 'mock' };
+  if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY missing and MOCK!=1');
+
+  const model = env.LLM_MODEL ?? 'gpt-4o-mini';
+  const sys = `You reply to comments on our own ${spec.platform} post, as the page. Return strict JSON: {"text": string}.
+Rules (hard):
+- <= 250 characters, warm and specific, match the commenter's energy.
+- Questions: answer honestly in one or two sentences; if we genuinely can't answer, say we'll cover it in a future post.
+- Never include links, hashtags, or emojis. Never argue, never make promises or claims we can't back.
+- No medical, financial or legal advice. Never ask users to DM us and never mention DMing them.
+- Do not repeat the commenter's words back verbatim.`;
+  const user = `Post hook: ${spec.postHook}\nComment by @${spec.authorHandle} (${spec.classification}): ${spec.commentText}`;
+
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.OPENAI_API_KEY}` },
+    body: JSON.stringify({
+      model,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: user },
+      ],
+    }),
+  });
+  await addSpend(env, REPLY_COST_PER_CALL_USD, 'llm_reply');
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`llm reply http ${res.status}: ${errBody.slice(0, 300)}`);
+  }
+  const data = (await res.json()) as { choices: { message: { content: string } }[] };
+  let text = '';
+  try {
+    text = (JSON.parse(data.choices[0]?.message.content ?? '{}') as { text?: string }).text ?? '';
+  } catch {
+    text = (data.choices[0]?.message.content ?? '').slice(0, 250);
+  }
+  return { text: text.slice(0, 250), model };
+}
+
 /**
  * Generate hook/body/cta for one variant. MOCK=1 returns deterministic copy
  * with zero external calls; real mode uses the OpenAI-compatible chat API.

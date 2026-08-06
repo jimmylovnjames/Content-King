@@ -15,6 +15,7 @@ workers/render     queue      — deterministic template media → R2 → D1.ass
 workers/dispatch   cron */5   — review gate, RateGovernorDO slot, official-API posting
 workers/pulse      cron 0 *   — metrics at t+1h/6h/24h/72h, learnings, /dashboard
 workers/harvest    cron 0 */6 — engagers → enrich cascade → ICP score → Q:ce-outbound
+workers/engage     cron */15  — comments on our posts → classify → LLM reply → review gate → governed send
 shared/            — logging, budget, bandit, platform adapters (FB Graph, TikTok), mock mode
 migrations/        — D1 schema        seed/ — 3 sample signals
 config/            — sources.json, icp.json
@@ -33,8 +34,9 @@ Provisioning, secrets, deployment and operations: see `docs/RUNBOOK.md` and `SEC
 
 ## Guardrails baked in
 
-- Official platform APIs only; no scraping, no engagement automation, one account per platform.
-- Human review gate on publish (default ON) with one-tap approve.
+- Official platform APIs only; no scraping, no engagement *manipulation* (no auto-follow/like/DM), one account per platform.
+- Automated comment replies happen only on **our own posts**, skip spam/hostile comments, max one reply per comment, and are Facebook-only in real mode (TikTok has no official comment API for standard apps).
+- Human review gate on publish **and** on auto-replies (default ON) with one-tap approve.
 - Every post needs a slot from `RateGovernorDO` (per-hour/per-day budgets, spacing + jitter).
 - KV-backed daily spend ceiling — hard stop + push notification at 80%.
 - NZ Privacy Act 2020 / GDPR: provenance on every enriched field, `/leads/forget` deletion endpoint.

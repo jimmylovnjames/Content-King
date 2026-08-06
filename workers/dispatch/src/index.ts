@@ -1,17 +1,10 @@
+import { reviewTokenOk } from '../../../shared/auth';
 import { healthResponse, log } from '../../../shared/log';
-import { sha256Hex } from '../../../shared/util';
 import { approvePost, dispatchDue, rejectPost, schedulePost } from './stage';
 import { RateGovernorDO } from './governor';
-import { isMock, type DraftRow, type Env, type PostRow, type ScheduleMsg } from '../../../shared/types';
+import type { DraftRow, Env, PostRow, ScheduleMsg } from '../../../shared/types';
 
 export { RateGovernorDO };
-
-/** Constant-time-ish token check: compare digests, not raw strings. */
-async function tokenOk(env: Env, given: string | null): Promise<boolean> {
-  if (!env.REVIEW_TOKEN) return isMock(env); // no token configured: only allow in mock
-  if (!given) return false;
-  return (await sha256Hex(given)) === (await sha256Hex(env.REVIEW_TOKEN));
-}
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -55,7 +48,7 @@ export default {
 
     const token = url.searchParams.get('token');
     if (url.pathname === '/review' || url.pathname === '/approve' || url.pathname === '/reject') {
-      if (!(await tokenOk(env, token))) return new Response('forbidden', { status: 403 });
+      if (!(await reviewTokenOk(env, token))) return new Response('forbidden', { status: 403 });
     }
     if (url.pathname === '/review') return reviewPage(env, token ?? '');
     if (url.pathname === '/approve') {

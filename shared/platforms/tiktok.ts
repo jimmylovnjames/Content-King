@@ -1,5 +1,5 @@
 import { log } from '../log';
-import { caption, type PlatformAdapter, type PublishResult, type RawEngager } from './adapter';
+import { caption, type PlatformAdapter, type PublishResult, type RawComment, type RawEngager } from './adapter';
 import type { AssetRow, DraftRow, Env, MetricsSnapshot, PostRow } from '../types';
 
 /**
@@ -101,5 +101,16 @@ export const tiktokAdapter: PlatformAdapter = {
     // No official API for commenter identities outside the Research tier.
     log({ lvl: 'warn', stage: 'harvest.tiktok', entity_id: post.id, err: 'no official engager API; skipping (by design)' });
     return [];
+  },
+
+  async fetchComments(_env: Env, post: PostRow): Promise<RawComment[]> {
+    // Comment listing/replying is only in TikTok's gated Business/Research tiers.
+    // Guardrail: no scraping workaround — auto-replies are Facebook-only in real mode.
+    log({ lvl: 'warn', stage: 'engage.tiktok', entity_id: post.id, err: 'no official comment API for standard apps; skipping (by design)' });
+    return [];
+  },
+
+  async postReply(): Promise<{ externalId: string }> {
+    throw new Error('tiktok: comment replies require the gated Business API tier; not supported (official APIs only)');
   },
 };

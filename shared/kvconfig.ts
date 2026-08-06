@@ -53,3 +53,23 @@ export async function getRateConfig(env: Env, platform: Platform): Promise<RateC
   const raw = await env.CONFIG.get(`cfg:rate:${platform}`, 'json');
   return { ...DEFAULT_RATE[platform], ...((raw as Partial<RateConfig>) ?? {}) };
 }
+
+// ---- automated engagement responses ----
+
+// ASSUMPTION: replies can be more frequent than posts, but still governed —
+// a page that answers 20 comments/hour looks human; 200 does not.
+export const DEFAULT_REPLY_RATE: Record<Platform, RateConfig> = {
+  facebook: { perHour: 20, perDay: 100, minSpacingMs: 45_000, jitterMs: 30_000 },
+  tiktok: { perHour: 10, perDay: 50, minSpacingMs: 90_000, jitterMs: 60_000 },
+};
+
+export async function getReplyRateConfig(env: Env, platform: Platform): Promise<RateConfig> {
+  const raw = await env.CONFIG.get(`cfg:reply_rate:${platform}`, 'json');
+  return { ...DEFAULT_REPLY_RATE[platform], ...((raw as Partial<RateConfig>) ?? {}) };
+}
+
+/** Human gate on auto-replies, default ON (same philosophy as post review). */
+export async function isReplyReviewMode(env: Env, platform: Platform): Promise<boolean> {
+  const raw = await env.CONFIG.get(`cfg:reply_mode:${platform}`);
+  return raw !== 'off';
+}
