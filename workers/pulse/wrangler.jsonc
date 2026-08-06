@@ -8,9 +8,9 @@
   "triggers": { "crons": ["0 * * * *"] },
   "vars": {
     "VERSION": "0.1.0",
-    "MOCK": "0",
+    "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
-    "PLATFORMS": "facebook,tiktok"
+    "PLATFORMS": "facebook"
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "content_engine", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "../../migrations" }

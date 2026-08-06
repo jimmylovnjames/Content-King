@@ -7,9 +7,9 @@
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "vars": {
     "VERSION": "0.1.0",
-    "MOCK": "0",
+    "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
-    "PLATFORMS": "facebook,tiktok",
+    "PLATFORMS": "facebook",
     "LLM_MODEL": "gpt-4o-mini"
   },
   "d1_databases": [

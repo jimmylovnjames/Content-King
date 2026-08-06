@@ -8,9 +8,9 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "VERSION": "0.1.0",
-    "MOCK": "0",
+    "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
-    "PLATFORMS": "facebook,tiktok",
+    "PLATFORMS": "facebook",
     "MEDIA_PUBLIC_BASE": "https://media.example.com"
   },
   "d1_databases": [
