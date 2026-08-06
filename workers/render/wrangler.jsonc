@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ce-render",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "vars": {
+    "VERSION": "0.1.0",
+    "MOCK": "0",
+    "DAILY_BUDGET_USD": "10",
+    "PLATFORMS": "facebook,tiktok"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "content_engine", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "../../migrations" }
+  ],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "REPLACE_WITH_KV_ID" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }],
+  "queues": {
+    "producers": [{ "binding": "Q_SCHEDULE", "queue": "ce-schedule" }],
+    "consumers": [{ "queue": "ce-render", "max_batch_size": 5, "max_retries": 5, "dead_letter_queue": "ce-dlq" }]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "$comment": "Ideal Customer Profile used by harvest to score leads 0..1. Tune freely; redeploy harvest (config is bundled at deploy time).",
+  "threshold": 0.6,
+  "weights": { "role": 0.4, "company": 0.25, "industry": 0.2, "region": 0.15 },
+  "role_keywords": ["founder", "owner", "director", "manager", "head of", "ceo", "cmo", "operations", "marketing"],
+  "industry_keywords": ["ecommerce", "retail", "logistics", "agency", "saas", "studio", "trades"],
+  "region_keywords": [".co.nz", "nz", "new zealand", "auckland", "wellington", "christchurch", "australia", ".com.au"],
+  "disqualifiers": ["student", "looking for work", "fan account"]
+}

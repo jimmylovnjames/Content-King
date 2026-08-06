@@ -1,0 +1,109 @@
+# RUNBOOK
+
+## Architecture recap
+
+```
+scout (cron */30) → Q:ce-ideate → forge → Q:ce-render → render → Q:ce-schedule → dispatch (cron */5)
+                                                                                     │  RateGovernorDO (slot per platform:account)
+                                                                                     ▼
+pulse (cron hourly, /dashboard)  ←  posts  →  harvest (cron */6h) → Q:ce-outbound → CRM webhook
+```
+
+One D1 database (`content_engine`), one KV namespace (`CONFIG`), one R2 bucket
+(`content-engine-media`), four queues + one DLQ. Six independently deployable workers under
+`workers/*` — each has its own `wrangler.jsonc` and deploys with `wrangler deploy`.
+
+## First-time provisioning
+
+```bash
+npm install
+
+# 1. Create resources (once)
+npx wrangler d1 create content_engine
+npx wrangler kv namespace create CONFIG
+npx wrangler r2 bucket create content-engine-media
+for q in ce-ideate ce-render ce-schedule ce-outbound ce-dlq; do npx wrangler queues create $q; done
+
+# 2. Paste the D1 database_id and KV id into every workers/*/wrangler.jsonc
+#    (replace REPLACE_WITH_D1_ID / REPLACE_WITH_KV_ID)
+
+# 3. Migrate + seed
+npx wrangler d1 migrations apply content_engine --remote --config workers/scout/wrangler.jsonc
+npx wrangler d1 execute content_engine --remote --file seed/seed.sql --config workers/scout/wrangler.jsonc
+
+# 4. Secrets (see SECRETS.md) — repeat per worker that needs each secret
+npx wrangler secret put OPENAI_API_KEY --config workers/forge/wrangler.jsonc
+# ...
+
+# 5. Make the R2 bucket publicly readable via a custom domain and set
+#    MEDIA_PUBLIC_BASE in workers/dispatch/wrangler.jsonc (platforms PULL media from URL).
+
+# 6. Deploy (build order 1→6)
+npm run deploy:all
+```
+
+## Local / offline (MOCK mode)
+
+```bash
+npm test                 # full mock loop: scout → … → leads, idempotency, DO budget tests
+npm run db:migrate:local && npm run db:seed:local
+cd workers/scout && MOCK=1 npx wrangler dev   # then: curl -X POST localhost:8787/run
+```
+
+Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance test
+(`test/e2e.spec.ts`) drives one signal end-to-end and asserts row counts in every table.
+
+## Day-to-day operation
+
+- **Review queue (human gate, default ON):** open `https://<dispatch>/review?token=<REVIEW_TOKEN>`
+  on your phone; one tap approves or rejects. Turn the gate off per platform once trusted:
+  `wrangler kv key put --binding CONFIG "cfg:review_mode:facebook" "off"`.
+- **Dashboard:** `https://<pulse>/dashboard` — last 20 posts + scores, arm beliefs, lead
+  counts, spend today.
+- **Health:** every worker serves `/health` → `{ok, version, ts}`.
+- **Logs:** structured JSON, one line per event (`{lvl, stage, entity_id, ms, err}`) —
+  Workers Observability is enabled in every config; filter by `stage`.
+
+## Tuning knobs (KV — no redeploy)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `cfg:weights` | `{"saves":4,"shares":4,"comments":2,"likes":1,"watch":2}` | engagement score weights |
+| `cfg:velocity_floor` | `1` | min velocity for a signal to enter the pipeline |
+| `cfg:review_mode:<platform>` | `on` | human gate per platform |
+| `cfg:rate:<platform>` | fb `2/h 8/day 20m`, tt `1/h 4/day 60m` | RateGovernorDO budgets |
+
+## Budget
+
+`DAILY_BUDGET_USD` (var, default $10). Every LLM/media/enrichment call adds to a KV daily
+counter; at **80%** the spending stages stop and you get an ntfy push. Resets at UTC midnight.
+Queue messages held during a stop are retried automatically an hour later.
+
+## Failure & recovery
+
+- **Post failures:** exponential backoff (5/10/20 min), max 3 attempts, then `status=failed`
+  + ntfy with the raw error. Ambiguous failures (5xx/timeout) query the platform for an
+  existing post **before** any retry — no double-posting.
+- **Worker killed mid-run:** queues redeliver; every consumer is idempotent (deterministic
+  ids + `INSERT OR IGNORE` / guarded `UPDATE`s), so replays create zero duplicate rows.
+- **Poison messages:** after 5 queue retries they land in `ce-dlq`. Inspect with
+  `wrangler queues consumer` or the dashboard, fix, then re-send to the original queue.
+- **FB token expired:** publish fails with `fb 190`. Mint a new long-lived page token and
+  `wrangler secret put FB_PAGE_ACCESS_TOKEN` again (dispatch/pulse/harvest).
+
+## Privacy (NZ Privacy Act 2020 / GDPR)
+
+- Only business-context data from public/consented sources is stored; every lead row records
+  `source` and `enriched_at`.
+- Deletion requests: `POST https://<harvest>/leads/forget` with
+  `{"handle":"..."}"` or `{"email":"..."}` or `{"platform":"facebook","external_uid":"..."}`
+  — deletes the lead **and** the engager record.
+- Anything outbound must include an unsubscribe path; the outbound webhook payload carries a
+  `compliance` block reminding the downstream tool.
+
+## Cost-at-scale flags (each one line, as promised)
+
+- LLM drafts: 4 variants × ~$0.002/call → ~$0.01 per signal; a hot scout config (100 signals/day) ≈ $1/day.
+- Paid enrichment: $0.10/lookup adds up fastest — the cascade only calls it when free tiers stall below 0.8 confidence.
+- Real video rendering (when you plug a render API for TikTok video): typically $0.10–0.50/asset — biggest single cost lever, which is why v1 ships template image cards.
+- D1/KV/R2/Queues at this volume are effectively free-tier; Workers paid plan ($5/mo) is required for cron + queues + DO.

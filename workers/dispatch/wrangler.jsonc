@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ce-dispatch",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "VERSION": "0.1.0",
+    "MOCK": "0",
+    "DAILY_BUDGET_USD": "10",
+    "PLATFORMS": "facebook,tiktok",
+    "MEDIA_PUBLIC_BASE": "https://media.example.com"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "content_engine", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "../../migrations" }
+  ],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "REPLACE_WITH_KV_ID" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }],
+  "durable_objects": {
+    "bindings": [{ "name": "RATE_GOVERNOR", "class_name": "RateGovernorDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RateGovernorDO"] }],
+  "queues": {
+    "consumers": [{ "queue": "ce-schedule", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "ce-dlq" }]
+  }
+}

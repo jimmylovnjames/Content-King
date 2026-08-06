@@ -1,0 +1,97 @@
+import { DIMENSION_NAMES, DIMENSIONS, loadBeliefs, postingHourFromArm, thompsonPick, type Dimension } from '../../../shared/bandit';
+import { budgetOk } from '../../../shared/budget';
+import { generateCopy, PROMPT_VER } from '../../../shared/llm';
+import { log } from '../../../shared/log';
+import { detId, seedFromString, seededRng } from '../../../shared/util';
+import { platformsFor, type Env, type SignalRow } from '../../../shared/types';
+
+/**
+ * forge: signal -> 4 variants that differ along exactly ONE declared dimension.
+ * The varied dimension's 4 arms map 1:1 to the 4 variants; every other
+ * dimension is locked to a Thompson-sampled arm (20% exploration floor).
+ * Each (dimension, arm, draft) is recorded in `experiments`.
+ */
+
+export const N_VARIANTS = 4;
+
+export type ForgeOutcome = 'done' | 'budget_stop' | 'missing_signal';
+
+export async function forgeSignal(env: Env, signalId: string, now = Date.now()): Promise<ForgeOutcome> {
+  if (!(await budgetOk(env, 'forge'))) return 'budget_stop';
+
+  const signal = await env.DB.prepare('SELECT * FROM signals WHERE id = ?').bind(signalId).first<SignalRow>();
+  if (!signal) {
+    log({ lvl: 'warn', stage: 'forge', entity_id: signalId, err: 'signal not found' });
+    return 'missing_signal';
+  }
+
+  const platforms = platformsFor(env);
+  const seed = seedFromString(signal.id);
+  const platform = platforms[seed % platforms.length]!;
+
+  // Deterministic per-signal dimension rotation keeps replays idempotent.
+  const dimension: Dimension = DIMENSION_NAMES[seed % DIMENSION_NAMES.length]!;
+  const arms = DIMENSIONS[dimension];
+
+  const beliefs = await loadBeliefs(env);
+  const rng = seededRng(seed);
+  const lockedArms: Record<string, string> = {};
+  for (const d of DIMENSION_NAMES) {
+    if (d !== dimension) lockedArms[d] = thompsonPick(d, beliefs, rng);
+  }
+
+  const variantGroup = await detId('vg', signal.id);
+  let created = 0;
+
+  for (let i = 0; i < N_VARIANTS; i++) {
+    const arm = arms[i]!;
+    const draftId = await detId('d', `${signal.id}:${i}`);
+    const copy = await generateCopy(env, {
+      platform,
+      topic: signal.topic,
+      title: signal.title,
+      dimension,
+      arm,
+      lockedArms,
+    });
+    const hourArm = dimension === 'posting_hour' ? arm : (lockedArms['posting_hour'] ?? 'h12');
+    const postHour = postingHourFromArm(hourArm);
+
+    const res = await env.DB.prepare(
+      `INSERT OR IGNORE INTO drafts
+         (id, signal_id, platform, angle, hook, body, cta, variant_group, variant_no, dimension, arm, post_hour, model, prompt_ver, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+      .bind(
+        draftId,
+        signal.id,
+        platform,
+        `${dimension}=${arm}`,
+        copy.hook,
+        copy.body,
+        copy.cta,
+        variantGroup,
+        i,
+        dimension,
+        arm,
+        postHour,
+        copy.model,
+        PROMPT_VER,
+        now
+      )
+      .run();
+    if (res.meta.changes > 0) created++;
+
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO experiments (id, dimension, arm, draft_id, created_at) VALUES (?,?,?,?,?)'
+    )
+      .bind(await detId('x', draftId), dimension, arm, draftId, now)
+      .run();
+
+    // At-least-once handoff: downstream is idempotent, so always (re)send.
+    await env.Q_RENDER.send({ draftId });
+  }
+
+  log({ lvl: 'info', stage: 'forge.done', entity_id: signalId, platform, dimension, created });
+  return 'done';
+}
