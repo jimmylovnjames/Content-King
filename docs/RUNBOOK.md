@@ -3,16 +3,17 @@
 ## Architecture recap
 
 ```
-scout (cron */30) → Q:ce-ideate → forge → Q:ce-render → render → Q:ce-schedule → dispatch (cron */5)
-                                                                                     │  RateGovernorDO (slot per platform:account)
-                                                                                     ▼
-pulse (cron hourly, /dashboard)  ←  posts  →  harvest (cron */6h) → Q:ce-outbound → CRM webhook
-engage (cron */15) — comments on our posts → classify → LLM reply → review gate → RateGovernorDO-governed send
+scout → forge → render → dispatch
+                         └─ COPY_PASTE_MODE=1 (default): Studio Copy queue (no API publish)
+                         └─ COPY_PASTE_MODE=0: RateGovernorDO + platform API publish
+
+ce-studio  = Jimmy's dashboard (copy queue, campaigns, replies, analytics)
+local/     = tiny Ollama model suggests comment replies → studio inbox
+pulse / harvest / engage still learn, score leads, and draft reply suggestions
 ```
 
 One D1 database (`content_engine`), one KV namespace (`CONFIG`), one R2 bucket
-(`content-engine-media`), four queues + one DLQ. Six independently deployable workers under
-`workers/*` — each has its own `wrangler.jsonc` and deploys with `wrangler deploy`.
+(`content-engine-media`), queues + DLQ. Workers under `workers/*` each deploy with `wrangler deploy`.
 
 ## First-time provisioning
 
