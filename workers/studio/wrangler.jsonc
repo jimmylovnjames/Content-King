@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ce-studio",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "vars": {
+    "VERSION": "0.2.0",
+    "MOCK": "1",
+    "DAILY_BUDGET_USD": "10",
+    "PLATFORMS": "facebook",
+    "COPY_PASTE_MODE": "1",
+    "MEDIA_PUBLIC_BASE": "https://media.example.com"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "content_engine", "database_id": "9bf114b3-63a4-4522-bf06-928abf21920a", "migrations_dir": "../../migrations" }
+  ],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "be377ed23fe1418a8cdb52e73ea97216" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }]
+}

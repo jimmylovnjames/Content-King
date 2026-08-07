@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "ce-test",
+  "main": "test-worker.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "VERSION": "test",
+    "MOCK": "1",
+    "DAILY_BUDGET_USD": "10",
+    "PLATFORMS": "facebook,tiktok",
+    "COPY_PASTE_MODE": "0"
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "content_engine", "database_id": "test" }],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "test" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }],
+  "durable_objects": {
+    "bindings": [{ "name": "RATE_GOVERNOR", "class_name": "RateGovernorDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RateGovernorDO"] }]
+}

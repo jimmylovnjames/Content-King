@@ -1,0 +1,11 @@
+{
+  "$comment": "Signal sources for scout. type: rss | hn | reddit | google_trends_csv. Sources needing API keys (x_search, youtube_trending) are skipped with a warning until keys exist — see SECRETS.md.",
+  "velocity_floor_default": 1,
+  "sources": [
+    { "type": "hn", "name": "hackernews_top", "url": "https://hacker-news.firebaseio.com/v0/topstories.json", "limit": 20 },
+    { "type": "reddit", "name": "r_socialmedia", "url": "https://www.reddit.com/r/socialmedia/hot.json?limit=20" },
+    { "type": "reddit", "name": "r_smallbusiness", "url": "https://www.reddit.com/r/smallbusiness/hot.json?limit=20" },
+    { "type": "rss", "name": "google_trends_nz", "url": "https://trends.google.com/trending/rss?geo=NZ" },
+    { "type": "rss", "name": "socialmediatoday", "url": "https://www.socialmediatoday.com/feeds/news/" }
+  ]
+}
