@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { runScout } from '../workers/scout/src/stage';
 import { forgeSignal, N_VARIANTS } from '../workers/forge/src/stage';
 import { renderDraft } from '../workers/render/src/stage';
-import { approvePost, dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
+import { dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
 import { runPulse } from '../workers/pulse/src/stage';
 import { runHarvest } from '../workers/harvest/src/stage';
-import { allCounts, count, makeCtx, resetDb, setGenerousRates, setTightRates } from './helpers';
+import { allCounts, count, enableApiPublish, enableCopyPaste, makeCtx, resetDb, setGenerousRates, setTightRates } from './helpers';
+import { markPosted } from '../workers/studio/src/api';
 
 const T0 = Date.UTC(2026, 0, 5, 10, 0, 0); // scout/forge/render time
 const T1 = T0 + 48 * 3_600_000; //            dispatch time (everything due)
@@ -17,6 +18,7 @@ describe('MOCK=1 end-to-end loop', () => {
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
 
     // [1] scout
     const scout = await runScout(env, T0);
@@ -39,11 +41,11 @@ describe('MOCK=1 end-to-end loop', () => {
     for (const m of renderMsgs) expect(await renderDraft(env, m.draftId)).toBe('done');
     expect(await count(env, 'assets')).toBe(N_VARIANTS);
 
-    // [4] dispatch — autonomous mode: no review gate, straight to scheduled
+    // [4] dispatch — API mode (copy-paste off): straight to scheduled then post
     for (const m of ctx.qSchedule.drain()) expect(await schedulePost(env, m.draftId, T0)).toBe('created');
     expect(await count(env, 'posts')).toBe(N_VARIANTS);
     const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='scheduled'").first<{ c: number }>();
-    expect(scheduled?.c).toBe(N_VARIANTS); // nothing held for approval
+    expect(scheduled?.c).toBe(N_VARIANTS);
 
     const tally = await dispatchDue(env, T1);
     expect(tally.posted).toBe(N_VARIANTS);
@@ -96,6 +98,7 @@ describe('MOCK=1 end-to-end loop', () => {
     const { env } = ctx;
     await resetDb(env);
     await setTightRates(env, 1, 2);
+    await enableApiPublish(env);
     // fresh hour/day buckets, away from the previous test's governor state
     const tDispatch = T1 + 26 * 3_600_000;
 
@@ -112,26 +115,29 @@ describe('MOCK=1 end-to-end loop', () => {
     for (const row of deferred.results ?? []) expect(row.scheduled_at).toBeGreaterThan(tDispatch);
   });
 
-  it('review gate is still available as an opt-in per platform', async () => {
+  it('copy-paste studio mode: posts land in queue; mark-posted tracks without API publish', async () => {
     const ctx = makeCtx();
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
-    await env.CONFIG.put('cfg:review_mode:facebook', 'on');
-    await env.CONFIG.put('cfg:review_mode:tiktok', 'on');
-    try {
-      await runScout(env, T0);
-      await forgeSignal(env, ctx.qIdeate.msgs[0]!.signalId, T0);
-      for (const m of ctx.qRender.drain()) await renderDraft(env, m.draftId);
-      for (const m of ctx.qSchedule.drain()) await schedulePost(env, m.draftId, T0);
-      const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
-      expect(pending.results?.length).toBe(N_VARIANTS); // gate holds everything when enabled
-      expect(await approvePost(env, pending.results![0]!.id)).toBe(true);
-      const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='scheduled'").first<{ c: number }>();
-      expect(scheduled?.c).toBe(1);
-    } finally {
-      await env.CONFIG.delete('cfg:review_mode:facebook');
-      await env.CONFIG.delete('cfg:review_mode:tiktok');
-    }
+    await enableCopyPaste(env);
+
+    await runScout(env, T0);
+    await forgeSignal(env, ctx.qIdeate.msgs[0]!.signalId, T0);
+    for (const m of ctx.qRender.drain()) await renderDraft(env, m.draftId);
+    for (const m of ctx.qSchedule.drain()) await schedulePost(env, m.draftId, T0);
+
+    const pending = await env.DB.prepare("SELECT id FROM posts WHERE status='pending_review'").all<{ id: string }>();
+    expect(pending.results?.length).toBe(N_VARIANTS);
+    // dispatch must not API-publish in copy-paste mode
+    const tally = await dispatchDue(env, T1);
+    expect(tally.posted).toBe(0);
+    const still = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='pending_review'").first<{ c: number }>();
+    expect(still?.c).toBe(N_VARIANTS);
+
+    const res = await markPosted(env, { postId: pending.results![0]!.id, permalink: 'https://facebook.com/mock/1' });
+    expect(res.status).toBe(200);
+    const posted = await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='posted'").first<{ c: number }>();
+    expect(posted?.c).toBe(1);
   });
 });

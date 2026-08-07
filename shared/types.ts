@@ -33,6 +33,9 @@ export interface Env {
   REVIEW_TOKEN?: string;
   ENRICH_API_KEY?: string;
   OUTBOUND_WEBHOOK_URL?: string;
+  STUDIO_TOKEN?: string; // auth for studio write APIs + local LLM sync
+  /** When "1" (default), never API-publish — Jimmy copy-pastes from the studio. */
+  COPY_PASTE_MODE?: string;
 }
 
 // ---- queue message shapes ----
@@ -78,6 +81,21 @@ export interface DraftRow {
   model: string;
   prompt_ver: string;
   created_at: number;
+  campaign_id: string | null;
+}
+
+export interface CampaignRow {
+  id: string;
+  name: string;
+  goal: string;
+  brief: string;
+  tone: string;
+  cta_pref: string;
+  platforms: string;
+  post_hours: string;
+  status: 'active' | 'paused' | 'archived';
+  created_at: number;
+  updated_at: number;
 }
 
 export interface AssetRow {
@@ -105,6 +123,7 @@ export interface PostRow {
   scheduled_at: number;
   attempts: number;
   idempotency_key: string;
+  campaign_id: string | null;
 }
 
 export interface MetricsSnapshot {

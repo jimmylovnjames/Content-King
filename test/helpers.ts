@@ -55,6 +55,11 @@ export function makeCtx(): TestCtx {
 export async function resetDb(env: Env): Promise<void> {
   const order = ['replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
   for (const t of order) await env.DB.prepare(`DELETE FROM ${t}`).run();
+  // keep campaign rows; ensure default exists for forge FK
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO campaigns (id, name, goal, brief, tone, cta_pref, platforms, post_hours, status, created_at, updated_at)
+     VALUES ('camp_jimmy_default','Jimmy James — always on','','','direct','comment_prompt','["facebook"]','[7,12,18,21]','active',0,0)`
+  ).run();
 }
 
 export async function count(env: Env, table: string): Promise<number> {
@@ -74,6 +79,16 @@ export async function setGenerousRates(env: Env): Promise<void> {
   const cfg = JSON.stringify({ perHour: 100, perDay: 100, minSpacingMs: 0, jitterMs: 0 });
   await env.CONFIG.put('cfg:rate:facebook', cfg);
   await env.CONFIG.put('cfg:rate:tiktok', cfg);
+}
+
+/** API-publish path for tests that assert dispatch/engage automation. */
+export async function enableApiPublish(env: Env): Promise<void> {
+  await env.CONFIG.put('cfg:copy_paste', 'off');
+}
+
+/** Studio copy-paste path (product default). */
+export async function enableCopyPaste(env: Env): Promise<void> {
+  await env.CONFIG.put('cfg:copy_paste', 'on');
 }
 
 export async function setTightRates(env: Env, perHour: number, perDay: number): Promise<void> {

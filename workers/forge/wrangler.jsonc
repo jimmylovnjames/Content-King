@@ -10,6 +10,7 @@
     "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
     "PLATFORMS": "facebook",
+    "COPY_PASTE_MODE": "1",
     "LLM_MODEL": "gpt-4o-mini"
   },
   "d1_databases": [

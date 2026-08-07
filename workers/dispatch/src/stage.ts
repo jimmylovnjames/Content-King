@@ -1,4 +1,5 @@
-import { getRateConfig, isReviewMode } from '../../../shared/kvconfig';
+import { BRAND } from '../../../shared/brand';
+import { getRateConfig, isCopyPasteMode, isReviewMode } from '../../../shared/kvconfig';
 import { log } from '../../../shared/log';
 import { ntfy } from '../../../shared/ntfy';
 import { getAdapter } from '../../../shared/platforms';
@@ -7,15 +8,15 @@ import { isMock, type AssetRow, type DraftRow, type Env, type PostRow } from '..
 import type { SlotResult } from './governor';
 
 /**
- * dispatch: turns rendered drafts into scheduled posts (human-gated by
- * REVIEW_MODE, default ON), then every 5 minutes posts whatever is due —
- * but only with a slot granted by RateGovernorDO.
+ * dispatch: turns rendered drafts into posts.
+ * COPY_PASTE_MODE (default ON): posts land as pending_review for the studio
+ * copy queue — no API publish. When off, RateGovernorDO + platform APIs run.
  */
 
 const MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 5 * 60_000; // 5min, 10min, 20min
 
-export const ACCOUNT = 'main'; // ASSUMPTION: one account per platform (guardrail), named "main"
+export const ACCOUNT = BRAND.account;
 
 // ---------- scheduling (queue consumer path) ----------
 
@@ -33,16 +34,18 @@ export async function schedulePost(env: Env, draftId: string, now = Date.now()):
     return 'missing';
   }
 
-  const review = await isReviewMode(env, draft.platform);
+  const copyPaste = await isCopyPasteMode(env);
+  const review = copyPaste || (await isReviewMode(env, draft.platform));
   const status = review ? 'pending_review' : 'scheduled';
   const scheduledAt = nextOccurrence(draft.post_hour, draftId, now);
   const postId = await detId('p', draftId);
+  const campaignId = draft.campaign_id ?? 'camp_jimmy_default';
 
   const res = await env.DB.prepare(
-    `INSERT OR IGNORE INTO posts (id, draft_id, platform, account, status, scheduled_at, attempts, idempotency_key)
-     VALUES (?,?,?,?,?,?,0,?)`
+    `INSERT OR IGNORE INTO posts (id, draft_id, platform, account, status, scheduled_at, attempts, idempotency_key, campaign_id)
+     VALUES (?,?,?,?,?,?,0,?,?)`
   )
-    .bind(postId, draftId, draft.platform, ACCOUNT, status, scheduledAt, await detId('idem', draftId))
+    .bind(postId, draftId, draft.platform, ACCOUNT, status, scheduledAt, await detId('idem', draftId), campaignId)
     .run();
 
   if (res.meta.changes > 0) {
@@ -78,10 +81,14 @@ export async function rejectPost(env: Env, postId: string): Promise<boolean> {
 export type AttemptOutcome = 'posted' | 'recovered' | 'deferred' | 'retry_scheduled' | 'failed' | 'skipped';
 
 export async function dispatchDue(env: Env, now = Date.now()): Promise<Record<AttemptOutcome, number>> {
+  const tally: Record<AttemptOutcome, number> = { posted: 0, recovered: 0, deferred: 0, retry_scheduled: 0, failed: 0, skipped: 0 };
+  if (await isCopyPasteMode(env)) {
+    log({ lvl: 'info', stage: 'dispatch.cron', err: 'copy_paste_mode', note: 'API publish skipped — use studio' });
+    return tally;
+  }
   const due = await env.DB.prepare("SELECT * FROM posts WHERE status='scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 10")
     .bind(now)
     .all<PostRow>();
-  const tally: Record<AttemptOutcome, number> = { posted: 0, recovered: 0, deferred: 0, retry_scheduled: 0, failed: 0, skipped: 0 };
   for (const post of due.results ?? []) {
     const outcome = await attemptPost(env, post, now);
     tally[outcome]++;

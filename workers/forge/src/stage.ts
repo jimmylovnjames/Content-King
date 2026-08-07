@@ -3,7 +3,16 @@ import { budgetOk } from '../../../shared/budget';
 import { generateCopy, PROMPT_VER } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { detId, seedFromString, seededRng } from '../../../shared/util';
-import { platformsFor, type Env, type SignalRow } from '../../../shared/types';
+import { platformsFor, type CampaignRow, type Env, type SignalRow } from '../../../shared/types';
+
+const DEFAULT_CAMPAIGN = 'camp_jimmy_default';
+
+async function activeCampaign(env: Env): Promise<CampaignRow | null> {
+  return (
+    (await env.DB.prepare("SELECT * FROM campaigns WHERE status='active' ORDER BY updated_at DESC LIMIT 1").first<CampaignRow>()) ??
+    (await env.DB.prepare('SELECT * FROM campaigns WHERE id = ?').bind(DEFAULT_CAMPAIGN).first<CampaignRow>())
+  );
+}
 
 /**
  * forge: signal -> 4 variants that differ along exactly ONE declared dimension.
@@ -25,6 +34,13 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
     return 'missing_signal';
   }
 
+  const campaign = await activeCampaign(env);
+  const campaignId = campaign?.id ?? DEFAULT_CAMPAIGN;
+  // Campaign can pin CTA preference into locked arms.
+  if (campaign?.cta_pref) {
+    /* applied below after thompson locks */
+  }
+
   const platforms = platformsFor(env);
   const seed = seedFromString(signal.id);
   const platform = platforms[seed % platforms.length]!;
@@ -39,6 +55,7 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
   for (const d of DIMENSION_NAMES) {
     if (d !== dimension) lockedArms[d] = thompsonPick(d, beliefs, rng);
   }
+  if (campaign?.cta_pref && dimension !== 'cta') lockedArms['cta'] = campaign.cta_pref;
 
   const variantGroup = await detId('vg', signal.id);
   let created = 0;
@@ -49,7 +66,7 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
     const copy = await generateCopy(env, {
       platform,
       topic: signal.topic,
-      title: signal.title,
+      title: `${signal.title}${campaign?.brief ? `\nCampaign brief: ${campaign.brief}` : ''}`,
       dimension,
       arm,
       lockedArms,
@@ -59,8 +76,8 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
 
     const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO drafts
-         (id, signal_id, platform, angle, hook, body, cta, variant_group, variant_no, dimension, arm, post_hour, model, prompt_ver, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         (id, signal_id, platform, angle, hook, body, cta, variant_group, variant_no, dimension, arm, post_hour, model, prompt_ver, created_at, campaign_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
       .bind(
         draftId,
@@ -77,7 +94,8 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
         postHour,
         copy.model,
         PROMPT_VER,
-        now
+        now,
+        campaignId
       )
       .run();
     if (res.meta.changes > 0) created++;

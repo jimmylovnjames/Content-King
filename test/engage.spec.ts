@@ -4,7 +4,7 @@ import { forgeSignal, N_VARIANTS } from '../workers/forge/src/stage';
 import { renderDraft } from '../workers/render/src/stage';
 import { dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
 import { approveReply, runEngage } from '../workers/engage/src/stage';
-import { count, makeCtx, resetDb, setGenerousRates, type TestCtx } from './helpers';
+import { count, enableApiPublish, enableCopyPaste, makeCtx, resetDb, setGenerousRates, type TestCtx } from './helpers';
 import type { Env } from '../shared/types';
 
 const T0 = Date.UTC(2026, 2, 2, 10, 0, 0);
@@ -31,11 +31,12 @@ async function setReplyRates(env: Env, perHour: number, perDay: number): Promise
 }
 
 describe('engage: automated responses to engagement', () => {
-  it('autonomous default: ingests comments, replies to everything except our own, sends in the same run', async () => {
+  it('API mode: ingests comments, replies to everything except our own, sends in the same run', async () => {
     const ctx = makeCtx();
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
     await setReplyRates(env, 100, 100);
 
     await postFourPosts(ctx, env);
@@ -44,14 +45,31 @@ describe('engage: automated responses to engagement', () => {
     const result = await runEngage(env, T2);
     expect(result.commentsNew).toBe(N_VARIANTS * COMMENTS_PER_POST);
     expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST); // spam+hostile included, own excluded
-    expect(result.posted).toBe(N_VARIANTS * REPLYABLE_PER_POST); // no review gate: sent immediately
+    expect(result.posted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
 
     const own = await env.DB.prepare("SELECT COUNT(*) AS c FROM comments WHERE classification='own'").first<{ c: number }>();
-    expect(own?.c).toBe(N_VARIANTS); // own comments never replied to (self-loop guard)
+    expect(own?.c).toBe(N_VARIANTS);
     const posted = await env.DB.prepare(
       "SELECT COUNT(*) AS c FROM replies WHERE status='posted' AND external_id IS NOT NULL"
     ).first<{ c: number }>();
     expect(posted?.c).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+  });
+
+  it('copy-paste mode: drafts replies for the studio inbox but never API-sends them', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await resetDb(env);
+    await setGenerousRates(env);
+    await enableApiPublish(env); // need posts to exist as posted first
+    await setReplyRates(env, 100, 100);
+    await postFourPosts(ctx, env);
+    await enableCopyPaste(env);
+
+    const result = await runEngage(env, T2);
+    expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+    expect(result.posted).toBe(0);
+    const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='pending_review'").first<{ c: number }>();
+    expect(pending?.c).toBe(N_VARIANTS * REPLYABLE_PER_POST);
   });
 
   it('review gate and spam filter still work as opt-ins', async () => {
@@ -59,6 +77,7 @@ describe('engage: automated responses to engagement', () => {
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
     await setReplyRates(env, 100, 100);
     await env.CONFIG.put('cfg:reply_mode:facebook', 'on');
     await env.CONFIG.put('cfg:reply_mode:tiktok', 'on');
@@ -85,6 +104,7 @@ describe('engage: automated responses to engagement', () => {
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
     await setReplyRates(env, 100, 100);
     await postFourPosts(ctx, env);
 
@@ -103,6 +123,7 @@ describe('engage: automated responses to engagement', () => {
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
     await setReplyRates(env, 2, 1000); // high day cap: only the hourly budget binds here
 
     await postFourPosts(ctx, env);

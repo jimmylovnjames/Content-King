@@ -5,7 +5,7 @@ import { renderDraft } from '../workers/render/src/stage';
 import { approvePost, dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
 import { runPulse } from '../workers/pulse/src/stage';
 import { runHarvest } from '../workers/harvest/src/stage';
-import { allCounts, makeCtx, resetDb, setGenerousRates } from './helpers';
+import { allCounts, enableApiPublish, makeCtx, resetDb, setGenerousRates } from './helpers';
 
 const T0 = Date.UTC(2026, 0, 5, 10, 0, 0);
 const T1 = T0 + 48 * 3_600_000;
@@ -17,6 +17,7 @@ describe('idempotency: replaying any message creates zero duplicate rows', () =>
     const { env } = ctx;
     await resetDb(env);
     await setGenerousRates(env);
+    await enableApiPublish(env);
 
     // run the whole loop once
     await runScout(env, T0);

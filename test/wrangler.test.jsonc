@@ -8,7 +8,8 @@
     "VERSION": "test",
     "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
-    "PLATFORMS": "facebook,tiktok"
+    "PLATFORMS": "facebook,tiktok",
+    "COPY_PASTE_MODE": "0"
   },
   "d1_databases": [{ "binding": "DB", "database_name": "content_engine", "database_id": "test" }],
   "kv_namespaces": [{ "binding": "CONFIG", "id": "test" }],

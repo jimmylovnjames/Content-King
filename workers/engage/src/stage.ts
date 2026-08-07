@@ -1,5 +1,6 @@
+import { BRAND } from '../../../shared/brand';
 import { budgetOk } from '../../../shared/budget';
-import { getReplyRateConfig, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
+import { getReplyRateConfig, isCopyPasteMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
 import { generateReply } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { ntfy } from '../../../shared/ntfy';
@@ -21,7 +22,7 @@ import type { CommentRow, Env, Platform, PostRow, ReplyRow } from '../../../shar
  * - Every reply needs a RateGovernorDO slot from `<platform>:<account>:replies`.
  */
 
-const ACCOUNT = 'main';
+const ACCOUNT = BRAND.account;
 const LOOKBACK_MS = 7 * 24 * 3_600_000;
 const MAX_ATTEMPTS = 3;
 
@@ -102,12 +103,14 @@ async function draftReplies(env: Env, now: number): Promise<number> {
       authorHandle: c.author_handle,
       classification: c.classification,
     });
-    const status = (await isReplyReviewMode(env, c.platform)) ? 'pending_review' : 'scheduled';
+    // Copy-paste mode always holds replies for the studio (Jimmy pastes them).
+    const copyPaste = await isCopyPasteMode(env);
+    const status = copyPaste || (await isReplyReviewMode(env, c.platform)) ? 'pending_review' : 'scheduled';
     const res = await env.DB.prepare(
-      `INSERT OR IGNORE INTO replies (id, comment_id, post_id, platform, text, status, attempts, created_at)
-       VALUES (?,?,?,?,?,?,0,?)`
+      `INSERT OR IGNORE INTO replies (id, comment_id, post_id, platform, text, status, attempts, created_at, source, suggested_by)
+       VALUES (?,?,?,?,?,?,0,?,?,?)`
     )
-      .bind(await detId('r', c.id), c.id, c.post_id, c.platform, reply.text, status, now)
+      .bind(await detId('r', c.id), c.id, c.post_id, c.platform, reply.text, status, now, 'cloud', reply.model)
       .run();
     if (res.meta.changes > 0) {
       drafted++;
@@ -159,6 +162,10 @@ async function reportReplySlot(env: Env, platform: Platform, grantId: string, ok
 }
 
 async function postDueReplies(env: Env, now: number): Promise<{ posted: number; deferred: number; failed: number }> {
+  if (await isCopyPasteMode(env)) {
+    // Replies stay in pending_review for the studio copy queue — local LLM fills suggestions.
+    return { posted: 0, deferred: 0, failed: 0 };
+  }
   const due = await env.DB.prepare("SELECT * FROM replies WHERE status='scheduled' ORDER BY created_at LIMIT 20").all<ReplyRow>();
   let posted = 0;
   let deferred = 0;

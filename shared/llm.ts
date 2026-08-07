@@ -1,10 +1,11 @@
+import { BRAND } from './brand';
 import { addSpend } from './budget';
 import { log } from './log';
 import { seedFromString, seededRng } from './util';
 import { isMock, type Env, type Platform } from './types';
 
 /** Bump when the prompt changes so results are attributable. */
-export const PROMPT_VER = 'v1';
+export const PROMPT_VER = 'v2-jimmyjames';
 
 export interface VariantSpec {
   platform: Platform;
@@ -25,17 +26,10 @@ export interface GeneratedCopy {
 // ASSUMPTION: gpt-4o-mini class pricing; adjust LLM_MODEL var + this constant together.
 const COST_PER_CALL_USD = 0.002;
 
-const PLATFORM_VOICE: Record<Platform, string> = {
-  facebook:
-    'Facebook page voice: conversational, 2-4 short paragraphs, no hashtag spam (max 3), invite discussion. Hook must work as the first line before the fold.',
-  tiktok:
-    'TikTok voice: spoken-word script, punchy, cut every 2-3 seconds, on-screen text cues in [brackets]. Hook must land in the first 3 seconds / first 8 words.',
-};
-
 const CTA_TEXT: Record<string, Record<Platform, string>> = {
   comment_prompt: { facebook: 'What would you do? Tell me below.', tiktok: 'Drop your take in the comments.' },
-  follow: { facebook: 'Follow the page for the next one.', tiktok: 'Follow for part 2.' },
-  share: { facebook: 'Share this with someone who needs it.', tiktok: 'Send this to a friend who needs it.' },
+  follow: { facebook: 'Follow Jimmy James for the next one.', tiktok: 'Follow Jimmy for part 2.' },
+  share: { facebook: 'Share this with someone who needs it.', tiktok: 'Send this to a mate who needs it.' },
   save: { facebook: 'Save this post for later.', tiktok: 'Save this before it gets buried.' },
 };
 
@@ -51,7 +45,7 @@ function mockCopy(spec: VariantSpec): GeneratedCopy {
   const ctaArm = spec.dimension === 'cta' ? spec.arm : (spec.lockedArms['cta'] ?? 'comment_prompt');
   return {
     hook: hookByStyle[hookStyle] ?? hookByStyle['question']!,
-    body: `[MOCK ${spec.platform}] ${spec.title} — three things that actually matter: context, timing, execution. (${spec.dimension}=${spec.arm})`,
+    body: `[MOCK ${BRAND.name} · ${spec.platform}] ${spec.title} — three things that actually matter: context, timing, execution. (${spec.dimension}=${spec.arm})`,
     cta: CTA_TEXT[ctaArm]?.[spec.platform] ?? CTA_TEXT['comment_prompt']![spec.platform],
     model: 'mock',
   };
@@ -96,7 +90,8 @@ export async function generateReply(env: Env, spec: ReplySpec): Promise<{ text: 
   if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY missing and MOCK!=1');
 
   const model = env.LLM_MODEL ?? 'gpt-4o-mini';
-  const sys = `You reply to comments on our own ${spec.platform} post, as the page. Return strict JSON: {"text": string}.
+  const sys = `You reply to comments on ${BRAND.name}'s own ${spec.platform} post, as Jimmy. Return strict JSON: {"text": string}.
+Voice: ${BRAND.voice[spec.platform]}
 Rules (hard):
 - <= 250 characters, warm and specific, match the commenter's energy.
 - Questions: answer honestly in one or two sentences; if we genuinely can't answer, say we'll cover it in a future post.
@@ -143,7 +138,8 @@ export async function generateCopy(env: Env, spec: VariantSpec): Promise<Generat
   if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY missing and MOCK!=1');
 
   const model = env.LLM_MODEL ?? 'gpt-4o-mini';
-  const sys = `You write high-performing organic social content. ${PLATFORM_VOICE[spec.platform]}
+  const sys = `You write high-performing organic social content for ${BRAND.name}. ${BRAND.voice[spec.platform]}
+Brand tagline: ${BRAND.tagline}
 Return strict JSON: {"hook": string, "body": string, "cta": string}.
 The variant must express ${spec.dimension}=${spec.arm}. Locked choices: ${JSON.stringify(spec.lockedArms)}.
 Rules: hook <= 8 words or 3 spoken seconds; body must earn the hook (deliver the promise, no bait); platform-native, never generic cross-post copy.`;

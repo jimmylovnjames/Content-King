@@ -9,7 +9,8 @@
     "VERSION": "0.1.0",
     "MOCK": "1",
     "DAILY_BUDGET_USD": "10",
-    "PLATFORMS": "facebook"
+    "PLATFORMS": "facebook",
+    "COPY_PASTE_MODE": "1"
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "content_engine", "database_id": "9bf114b3-63a4-4522-bf06-928abf21920a", "migrations_dir": "../../migrations" }

@@ -86,3 +86,15 @@ export async function isReplyFilterOn(env: Env): Promise<boolean> {
   const raw = await env.CONFIG.get('cfg:reply_filter');
   return raw === 'on';
 }
+
+/**
+ * Copy-paste studio mode. Default ON: dispatch never API-publishes;
+ * drafts land as pending_review for Jimmy to copy from the studio.
+ * Set COPY_PASTE_MODE=0 or cfg:copy_paste=off to re-enable API posting.
+ */
+export async function isCopyPasteMode(env: Env): Promise<boolean> {
+  const kv = await env.CONFIG.get('cfg:copy_paste');
+  if (kv === 'off') return false;
+  if (kv === 'on') return true;
+  return env.COPY_PASTE_MODE !== '0';
+}
