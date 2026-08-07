@@ -1,0 +1,4 @@
+{
+  "name": "content-engine",
+  "install": "npm install"
+}
