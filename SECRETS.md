@@ -14,6 +14,10 @@ external call is stubbed and the whole loop runs green.
 | `REVIEW_TOKEN` | dispatch, engage | Generate yourself: `openssl rand -hex 24` | `/review`, `/approve`, `/reject` return 403 on both workers (except in MOCK), so nothing can be approved |
 | `ENRICH_API_KEY` | harvest | Your chosen B2B enrichment vendor (Apollo/Clearbit-style) | Paid enrichment tier is skipped; leads keep whatever confidence the free tiers reached |
 | `OUTBOUND_WEBHOOK_URL` | harvest | Your CRM / outreach tool inbound webhook | Qualified leads are logged + notified but not pushed anywhere |
+| `STUDIO_TOKEN` | studio | Generate yourself: `openssl rand -hex 24` | Studio write APIs + local-LLM sync are unprotected in real mode (studio falls back to `REVIEW_TOKEN`, then MOCK-only) |
+| `ALERT_WEBHOOK_URL` | all | Slack / Discord incoming webhook URL, or any endpoint that accepts a JSON POST | Alerts still go to ntfy; the extra Slack/Discord/webhook channel is simply skipped |
+
+> **Copy-paste deploy needs almost nothing.** With `COPY_PASTE_MODE=1` (default) no post is API-published, so **none of the Facebook/TikTok tokens are required** — deploy needs only Cloudflare access and (recommended) `STUDIO_TOKEN`. Each worker exposes `GET /preflight` to confirm exactly what's missing before you flip API mode on. `OPENAI_API_KEY` is still needed for `forge` to draft copy in real (non-MOCK) mode.
 
 ## Platform approval tiers — read before going live
 
@@ -42,3 +46,4 @@ external call is stubbed and the whole loop runs green.
 | `PLATFORMS` | Comma list of active platforms (`facebook,tiktok`) |
 | `LLM_MODEL` | Chat model for forge (default `gpt-4o-mini`) |
 | `MEDIA_PUBLIC_BASE` | Public URL of the R2 media bucket (custom domain) — platforms pull media from here |
+| `COPY_PASTE_MODE` | `1` (default) = studio copy-paste, never API-publish; `0` = enable API publishing |
