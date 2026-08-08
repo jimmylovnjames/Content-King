@@ -78,6 +78,45 @@ export async function updateCampaign(env: Env, body: Record<string, string>): Pr
   return json({ ok: true });
 }
 
+// ---- product catalogue (Jimmy James mode marketing) ----
+
+function productPriority(raw: string | undefined): number {
+  const n = Number(raw ?? 1);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+}
+
+export async function createProduct(env: Env, body: Record<string, string>): Promise<Response> {
+  if (!body.name?.trim()) return json({ err: 'name required' }, 400);
+  const now = Date.now();
+  const id = await detId('prod', `${body.name}:${now}`);
+  await env.DB.prepare(
+    `INSERT INTO products (id, name, tagline, description, url, price, priority, status, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,'active',?,?)`
+  )
+    .bind(id, body.name.trim(), body.tagline ?? '', body.description ?? '', body.url ?? '', body.price ?? '', productPriority(body.priority), now, now)
+    .run();
+  return json({ ok: true, id });
+}
+
+export async function updateProduct(env: Env, body: Record<string, string>): Promise<Response> {
+  if (!body.id) return json({ err: 'id required' }, 400);
+  const status = body.status === 'archived' ? 'archived' : 'active';
+  await env.DB.prepare(
+    `UPDATE products SET name=?, tagline=?, description=?, url=?, price=?, priority=?, status=?, updated_at=? WHERE id=?`
+  )
+    .bind(body.name ?? '', body.tagline ?? '', body.description ?? '', body.url ?? '', body.price ?? '', productPriority(body.priority), status, Date.now(), body.id)
+    .run();
+  return json({ ok: true });
+}
+
+/** One-tap Jimmy James mode switch (writes the KV knob, no redeploy). */
+export async function setMode(env: Env, body: { jimmyJames?: string }): Promise<Response> {
+  if (body.jimmyJames !== 'on' && body.jimmyJames !== 'off') return json({ err: "jimmyJames must be 'on' or 'off'" }, 400);
+  await env.CONFIG.put('cfg:jimmy_james', body.jimmyJames);
+  log({ lvl: 'info', stage: 'studio.mode', note: `cfg:jimmy_james=${body.jimmyJames}` });
+  return json({ ok: true, jimmyJames: body.jimmyJames });
+}
+
 export async function ingestComment(env: Env, body: { postId?: string; authorHandle?: string; text?: string }): Promise<Response> {
   if (!body.postId || !body.text?.trim() || !body.authorHandle) return json({ err: 'postId, authorHandle, text required' }, 400);
   const post = await env.DB.prepare('SELECT * FROM posts WHERE id=?').bind(body.postId).first<{ id: string; platform: string }>();

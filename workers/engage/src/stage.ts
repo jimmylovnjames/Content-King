@@ -1,14 +1,15 @@
 import { BRAND } from '../../../shared/brand';
 import { alert } from '../../../shared/alert';
 import { budgetOk } from '../../../shared/budget';
-import { getReplyRateConfig, isCopyPasteMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
+import { getReplyRateConfig, isCopyPasteMode, isJimmyJamesMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
 import { generateReply } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { isPaused } from '../../../shared/ops';
 import { getAdapter } from '../../../shared/platforms';
+import { activeProducts } from '../../../shared/products';
 import { detId } from '../../../shared/util';
 import { classifyComment } from './classify';
-import type { CommentRow, Env, Platform, PostRow, ReplyRow } from '../../../shared/types';
+import type { CommentRow, Env, Platform, PostRow, ProductRow, ReplyRow } from '../../../shared/types';
 
 /**
  * engage: automated responses to engagement on OUR OWN posts.
@@ -86,27 +87,46 @@ async function ingestComments(env: Env, now: number): Promise<number> {
  */
 async function draftReplies(env: Env, now: number): Promise<number> {
   const filterOn = await isReplyFilterOn(env);
+  // Jimmy James mode: genuine questions get a natural product mention (name
+  // only, never a link). The post's own product wins, else the flagship.
+  const jimmyMode = await isJimmyJamesMode(env);
+  const flagship: ProductRow | null = jimmyMode ? ((await activeProducts(env))[0] ?? null) : null;
+  const productCache = new Map<string, ProductRow | null>();
   const pending = await env.DB.prepare(
-    `SELECT c.*, d.hook AS post_hook
+    `SELECT c.*, d.hook AS post_hook, p.product_id AS post_product_id
      FROM comments c
      JOIN posts p ON p.id = c.post_id
      JOIN drafts d ON d.id = p.draft_id
      WHERE c.classification != 'own'
        AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.comment_id = c.id)
      LIMIT 50`
-  ).all<CommentRow & { post_hook: string }>();
+  ).all<CommentRow & { post_hook: string; post_product_id: string | null }>();
 
   let drafted = 0;
   for (const c of pending.results ?? []) {
     if (!(await budgetOk(env, 'engage'))) break;
     if (c.classification === 'own') continue;
     if (filterOn && (c.classification === 'spam' || c.classification === 'hostile')) continue;
+    let product: ProductRow | null = null;
+    if (jimmyMode && c.classification === 'question') {
+      if (c.post_product_id) {
+        if (!productCache.has(c.post_product_id)) {
+          productCache.set(
+            c.post_product_id,
+            await env.DB.prepare("SELECT * FROM products WHERE id=? AND status='active'").bind(c.post_product_id).first<ProductRow>()
+          );
+        }
+        product = productCache.get(c.post_product_id) ?? null;
+      }
+      product = product ?? flagship;
+    }
     const reply = await generateReply(env, {
       platform: c.platform,
       postHook: c.post_hook,
       commentText: c.text,
       authorHandle: c.author_handle,
       classification: c.classification,
+      ...(product ? { product: { name: product.name, tagline: product.tagline } } : {}),
     });
     // Copy-paste mode always holds replies for the studio (Jimmy pastes them).
     const copyPaste = await isCopyPasteMode(env);

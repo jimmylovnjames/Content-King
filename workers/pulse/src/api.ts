@@ -68,6 +68,30 @@ export async function apiFunnel(env: Env): Promise<Response> {
   return json({ funnel });
 }
 
+/**
+ * Per-product marketing performance: how many posts each product got, how
+ * they scored at 24h, and the raw engagement totals — the "is this product
+ * pulling its weight on Facebook?" view for Jimmy James mode.
+ */
+export async function apiProducts(env: Env): Promise<Response> {
+  const rows = await env.DB.prepare(
+    `SELECT pr.id, pr.name, pr.status, pr.priority,
+            COUNT(DISTINCT p.id) AS posts_total,
+            COUNT(DISTINCT CASE WHEN p.status='posted' THEN p.id END) AS posts_posted,
+            AVG(CASE WHEN m.t_offset=24 THEN m.engagement_score END) AS avg24,
+            SUM(CASE WHEN m.t_offset=24 THEN m.impressions ELSE 0 END) AS impressions24,
+            SUM(CASE WHEN m.t_offset=24 THEN m.likes ELSE 0 END) AS likes24,
+            SUM(CASE WHEN m.t_offset=24 THEN m.comments ELSE 0 END) AS comments24,
+            SUM(CASE WHEN m.t_offset=24 THEN m.shares ELSE 0 END) AS shares24
+     FROM products pr
+     LEFT JOIN posts p ON p.product_id = pr.id
+     LEFT JOIN metrics m ON m.post_id = p.id
+     GROUP BY pr.id
+     ORDER BY pr.priority DESC, pr.name ASC`
+  ).all();
+  return json({ products: rows.results ?? [] });
+}
+
 export async function apiSpend(env: Env, now = Date.now()): Promise<Response> {
   const days: { day: string; usd: number }[] = [];
   for (let i = 6; i >= 0; i--) {

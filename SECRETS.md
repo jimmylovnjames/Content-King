@@ -19,6 +19,12 @@ external call is stubbed and the whole loop runs green.
 
 > **Copy-paste deploy needs almost nothing.** With `COPY_PASTE_MODE=1` (default) no post is API-published, so **none of the Facebook/TikTok tokens are required** — deploy needs only Cloudflare access and (recommended) `STUDIO_TOKEN`. Each worker exposes `GET /preflight` to confirm exactly what's missing before you flip API mode on. `OPENAI_API_KEY` is still needed for `forge` to draft copy in real (non-MOCK) mode.
 
+> **Jimmy James mode requires the Facebook page secrets.** `cfg:jimmy_james=on` force-disables
+> copy-paste and publishes to the page as Jimmy, so `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` and
+> `MEDIA_PUBLIC_BASE` become required — preflight flags them while the mode is on. Note the
+> Graph API posts **as a Page you admin** (that's the "personal page" people see); posting to a
+> personal *profile* is not something Meta's API allows for standard apps.
+
 ## Platform approval tiers — read before going live
 
 - **TikTok Content Posting API requires an app audit.** Until TikTok approves your app,
@@ -47,3 +53,4 @@ external call is stubbed and the whole loop runs green.
 | `LLM_MODEL` | Chat model for forge (default `gpt-4o-mini`) |
 | `MEDIA_PUBLIC_BASE` | Public URL of the R2 media bucket (custom domain) — platforms pull media from here |
 | `COPY_PASTE_MODE` | `1` (default) = studio copy-paste, never API-publish; `0` = enable API publishing |
+| `JIMMY_JAMES_MODE` | `1` = Jimmy James mode on by default (KV `cfg:jimmy_james` overrides either way) |

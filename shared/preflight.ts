@@ -1,4 +1,4 @@
-import { isCopyPasteMode } from './kvconfig';
+import { isCopyPasteMode, isJimmyJamesMode } from './kvconfig';
 import { isMock, platformsFor, type Env, type Platform } from './types';
 
 /**
@@ -27,6 +27,8 @@ export interface PreflightReport {
   version: string;
   mock: boolean;
   copyPaste: boolean;
+  /** Jimmy James mode forces copy-paste off, so FB secrets become required. */
+  jimmyJames: boolean;
   ready: boolean;
   platforms: Platform[];
   checks: Check[];
@@ -46,6 +48,7 @@ function req(env: Env, key: keyof Env, required: boolean): Check {
 export async function preflight(env: Env, worker: WorkerName): Promise<PreflightReport> {
   const mock = isMock(env);
   const copyPaste = await isCopyPasteMode(env);
+  const jimmyJames = await isJimmyJamesMode(env);
   const platforms = platformsFor(env);
   const checks: Check[] = [];
 
@@ -102,6 +105,7 @@ export async function preflight(env: Env, worker: WorkerName): Promise<Preflight
     version: env.VERSION ?? 'dev',
     mock,
     copyPaste,
+    jimmyJames,
     ready: missing.length === 0,
     platforms,
     checks,

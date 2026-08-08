@@ -91,10 +91,51 @@ export async function isReplyFilterOn(env: Env): Promise<boolean> {
  * Copy-paste studio mode. Default ON: dispatch never API-publishes;
  * drafts land as pending_review for Jimmy to copy from the studio.
  * Set COPY_PASTE_MODE=0 or cfg:copy_paste=off to re-enable API posting.
+ * Jimmy James mode wins over everything: the whole point of that switch is
+ * "post to my page as me", so copy-paste is force-disabled while it's on.
  */
 export async function isCopyPasteMode(env: Env): Promise<boolean> {
+  if (await isJimmyJamesMode(env)) return false;
   const kv = await env.CONFIG.get('cfg:copy_paste');
   if (kv === 'off') return false;
   if (kv === 'on') return true;
   return env.COPY_PASTE_MODE !== '0';
+}
+
+// ---- Jimmy James mode ----
+
+/**
+ * Jimmy James mode: one switch that runs the engine as Jimmy on his own
+ * Facebook page — API-publish as him (copy-paste off), auto-send replies to
+ * keep up with engagement, and actively market the product catalogue.
+ * Review gates (cfg:review_mode / cfg:reply_mode) are still honoured so
+ * Sentinel auto-protect keeps working. Toggle from the studio overview or:
+ *   wrangler kv key put --binding CONFIG "cfg:jimmy_james" "on"
+ */
+export async function isJimmyJamesMode(env: Env): Promise<boolean> {
+  const kv = await env.CONFIG.get('cfg:jimmy_james');
+  if (kv === 'on') return true;
+  if (kv === 'off') return false;
+  return env.JIMMY_JAMES_MODE === '1';
+}
+
+/**
+ * Product pitching: should forge weave products into new drafts?
+ * Explicit cfg:product_pitch wins; otherwise it follows Jimmy James mode
+ * (so copy-paste users can still get product posts by setting it to "on").
+ */
+export async function isProductPitchOn(env: Env): Promise<boolean> {
+  const kv = await env.CONFIG.get('cfg:product_pitch');
+  if (kv === 'on') return true;
+  if (kv === 'off') return false;
+  return isJimmyJamesMode(env);
+}
+
+/** Share of drafts that market a product (0..1). Default: roughly one in three. */
+export const DEFAULT_PRODUCT_RATIO = 0.34;
+
+export async function getProductRatio(env: Env): Promise<number> {
+  const raw = await env.CONFIG.get('cfg:product_ratio');
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : DEFAULT_PRODUCT_RATIO;
 }

@@ -1,10 +1,12 @@
 import { DIMENSION_NAMES, DIMENSIONS, loadBeliefs, postingHourFromArm, thompsonPick, type Dimension } from '../../../shared/bandit';
 import { budgetOk } from '../../../shared/budget';
-import { generateCopy, PROMPT_VER } from '../../../shared/llm';
+import { getProductRatio, isProductPitchOn } from '../../../shared/kvconfig';
+import { generateCopy, PROMPT_VER, type ProductPitch } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { isPaused } from '../../../shared/ops';
+import { activeProducts, pickProduct, productUtmLink, shouldPitchProduct } from '../../../shared/products';
 import { detId, seedFromString, seededRng } from '../../../shared/util';
-import { platformsFor, type CampaignRow, type Env, type SignalRow } from '../../../shared/types';
+import { platformsFor, type CampaignRow, type Env, type Platform, type ProductRow, type SignalRow } from '../../../shared/types';
 
 const DEFAULT_CAMPAIGN = 'camp_jimmy_default';
 
@@ -13,6 +15,29 @@ async function activeCampaign(env: Env): Promise<CampaignRow | null> {
     (await env.DB.prepare("SELECT * FROM campaigns WHERE status='active' ORDER BY updated_at DESC LIMIT 1").first<CampaignRow>()) ??
     (await env.DB.prepare('SELECT * FROM campaigns WHERE id = ?').bind(DEFAULT_CAMPAIGN).first<CampaignRow>())
   );
+}
+
+/**
+ * Jimmy James mode / cfg:product_pitch: deterministically decide whether this
+ * signal's variant group markets a product, and which one. Same signal always
+ * yields the same decision, so queue replays stay idempotent.
+ */
+async function productForSignal(env: Env, seed: number): Promise<ProductRow | null> {
+  if (!(await isProductPitchOn(env))) return null;
+  const products = await activeProducts(env);
+  if (!products.length) return null;
+  if (!shouldPitchProduct(seed, await getProductRatio(env))) return null;
+  return pickProduct(products, seed);
+}
+
+function toPitch(product: ProductRow, platform: Platform, campaignId: string, draftId: string): ProductPitch {
+  return {
+    name: product.name,
+    tagline: product.tagline,
+    description: product.description,
+    price: product.price,
+    link: productUtmLink(product, { platform, campaignId, content: draftId }),
+  };
 }
 
 /**
@@ -59,6 +84,7 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
   }
   if (campaign?.cta_pref && dimension !== 'cta') lockedArms['cta'] = campaign.cta_pref;
 
+  const product = await productForSignal(env, seed);
   const variantGroup = await detId('vg', signal.id);
   let created = 0;
 
@@ -72,14 +98,15 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
       dimension,
       arm,
       lockedArms,
+      ...(product ? { product: toPitch(product, platform, campaignId, draftId) } : {}),
     });
     const hourArm = dimension === 'posting_hour' ? arm : (lockedArms['posting_hour'] ?? 'h12');
     const postHour = postingHourFromArm(hourArm);
 
     const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO drafts
-         (id, signal_id, platform, angle, hook, body, cta, variant_group, variant_no, dimension, arm, post_hour, model, prompt_ver, created_at, campaign_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         (id, signal_id, platform, angle, hook, body, cta, variant_group, variant_no, dimension, arm, post_hour, model, prompt_ver, created_at, campaign_id, product_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
       .bind(
         draftId,
@@ -97,7 +124,8 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
         copy.model,
         PROMPT_VER,
         now,
-        campaignId
+        campaignId,
+        product?.id ?? null
       )
       .run();
     if (res.meta.changes > 0) created++;
@@ -112,6 +140,6 @@ export async function forgeSignal(env: Env, signalId: string, now = Date.now()):
     await env.Q_RENDER.send({ draftId });
   }
 
-  log({ lvl: 'info', stage: 'forge.done', entity_id: signalId, platform, dimension, created });
+  log({ lvl: 'info', stage: 'forge.done', entity_id: signalId, platform, dimension, created, product: product?.id ?? null });
   return 'done';
 }
