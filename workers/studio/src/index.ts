@@ -1,4 +1,5 @@
 import { healthResponse } from '../../../shared/log';
+import { preflight } from '../../../shared/preflight';
 import type { Env } from '../../../shared/types';
 import { studioOk, tokenFrom } from './auth';
 import * as api from './api';
@@ -16,6 +17,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
+    if (url.pathname === '/preflight') return Response.json(await preflight(env, 'studio'));
 
     const token = tokenFrom(req, url);
     const authed = await studioOk(env, token);

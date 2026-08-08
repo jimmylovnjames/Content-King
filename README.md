@@ -38,11 +38,31 @@ npm run llm:sync
 
 Details: `local/README.md`
 
+## Premium features
+
+- **Analytics API** — machine-readable JSON on the pulse worker: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/spend`.
+- **Statistical significance** — arm "winners" are now decided by a two-sample z-test (`shared/stats.ts`), not a hand-tuned ratio. The studio insights and the pulse dashboard only call a winner (`✓`) when the lead is credible.
+- **Multi-channel alerts** — every alert fans out to ntfy **and** a Slack / Discord / generic webhook (`ALERT_WEBHOOK_URL`).
+- **Weekly digest** — a plain-English recap (top post, current playbook, leads, spend, anomalies) pushed every Monday, or on demand via `POST /digest` on pulse.
+
+## Outside-the-square
+
+- **Echo — the content flywheel.** When a post's 24h engagement is a genuine outlier, the engine spawns a follow-up signal from that winner straight into the ideate queue, so forge builds a fresh variant group on the hot angle. Bounded by a threshold + daily cap, idempotent per post. Toggle: `cfg:echo`.
+- **Sentinel — shadowban radar.** Keeps a rolling per-platform engagement baseline and flags any post that lands far below it (possible throttling/shadowban), records it, fires a high-priority alert, and can auto-raise the review gate. Toggle: `cfg:sentinel`.
+
+## Operations
+
+- **Kill-switch:** `wrangler kv key put --binding CONFIG cfg:paused on` instantly stops every spending + publishing stage (scout keeps observing). Set `off` to resume — queued work retries automatically.
+- **Preflight:** `GET /preflight` on any worker reports readiness (present/missing config, never secret values). `./scripts/preflight.sh` bundles every worker (`wrangler deploy --dry-run`) and, with `BASE_SUFFIX` set, checks the live endpoints.
+- **Secrets:** `./scripts/set-secrets.sh` pushes only the env vars you've set, to only the workers that use them.
+
 ## Dev
 
 ```bash
 npm install
 npm test
+npm run typecheck
+./scripts/preflight.sh   # bundle-check every worker
 npm run deploy:all
 ```
 

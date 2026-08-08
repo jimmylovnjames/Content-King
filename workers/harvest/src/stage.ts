@@ -1,4 +1,5 @@
 import { log } from '../../../shared/log';
+import { isPaused } from '../../../shared/ops';
 import { getAdapter } from '../../../shared/platforms';
 import { detId } from '../../../shared/util';
 import { enrichCascade, icpScore, ICP_THRESHOLD } from './enrich';
@@ -19,6 +20,10 @@ export interface HarvestResult {
 }
 
 export async function runHarvest(env: Env, now = Date.now()): Promise<HarvestResult> {
+  if (await isPaused(env)) {
+    log({ lvl: 'warn', stage: 'harvest.done', err: 'paused', note: 'cfg:paused=on — harvest skipped' });
+    return { engagersSeen: 0, newLeads: 0, qualified: 0 };
+  }
   const posts = await env.DB.prepare("SELECT * FROM posts WHERE status='posted' AND posted_at >= ?")
     .bind(now - LOOKBACK_MS)
     .all<PostRow>();

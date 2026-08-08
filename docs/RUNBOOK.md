@@ -83,6 +83,28 @@ Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance
 | `cfg:reply_mode:<platform>` | `off` (autonomous) | opt-in human gate on auto-replies |
 | `cfg:reply_filter` | `off` (reply to everything) | opt-in skip of spam/hostile comments |
 | `cfg:reply_rate:<platform>` | fb `60/h 500/day 10s`, tt `30/h 200/day 20s` | reply budgets (DO instance `<platform>:main:replies`) |
+| `cfg:copy_paste` | (falls back to `COPY_PASTE_MODE` var, default on) | `on` = studio copy-paste, `off` = API publish |
+| `cfg:paused` | `off` | **kill-switch**: `on` halts forge/render/dispatch/engage/harvest immediately |
+| `cfg:echo` | `on` | Echo follow-up flywheel (winning posts spawn a follow-up signal) |
+| `cfg:echo_threshold` | `0.8` | min 24h engagement score for a post to echo |
+| `cfg:echo_cap` | `5` | max echoes per UTC day |
+| `cfg:sentinel` | `on` | Sentinel shadowban/anomaly detector |
+| `cfg:sentinel_factor` | `0.4` | flag when 24h engagement < factor × platform baseline |
+| `cfg:sentinel_min` | `5` | min baseline samples before Sentinel trusts the baseline |
+| `cfg:sentinel_autoprotect` | `off` | `on` = auto-enable `cfg:review_mode:<platform>` on an anomaly |
+| `cfg:digest_force` | `off` | `on` = send the weekly digest on the next pulse cron regardless of weekday |
+
+## Deployment readiness
+
+- `GET /preflight` on any worker returns `{ ready, mock, copyPaste, checks[], missing[] }` — presence of required config/secrets, never the values. In copy-paste mode (default) no platform token is required.
+- `./scripts/preflight.sh` bundles every worker with `wrangler deploy --dry-run`; set `BASE_SUFFIX=.<subdomain>.workers.dev` to also assert every live `/preflight` is ready.
+- `./scripts/set-secrets.sh` reads secrets from the environment and pushes each only to the workers that use it (see `SECRETS.md`).
+
+## Analytics & alerts
+
+- Pulse JSON API: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/spend`.
+- `POST /digest?token=<REVIEW_TOKEN>` on pulse sends the weekly recap on demand.
+- Set `ALERT_WEBHOOK_URL` (Slack/Discord/generic) to fan alerts out beyond ntfy.
 
 ## Budget
 

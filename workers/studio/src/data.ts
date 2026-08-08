@@ -1,4 +1,5 @@
 import { dailyBudgetUsd, spendToday } from '../../../shared/budget';
+import { pickWinner, type ArmStat } from '../../../shared/stats';
 import type { CampaignRow, Env } from '../../../shared/types';
 
 export async function stats(env: Env) {
@@ -74,20 +75,28 @@ export async function replyInbox(env: Env) {
   ).all();
 }
 
-export function insightsFromBeliefs(rows: { dimension: string; arm: string; n: number; mean: number }[]): string[] {
+/**
+ * Plain-English reads of the arm beliefs, now backed by a real significance
+ * test (two-sample z on the arm means) instead of a fixed ratio — so "lean in"
+ * only shows up when the lead is statistically credible, not just noise.
+ */
+export function insightsFromBeliefs(rows: ArmStat[]): string[] {
   const out: string[] = [];
-  const byDim = new Map<string, typeof rows>();
+  const byDim = new Map<string, ArmStat[]>();
   for (const r of rows) {
     const list = byDim.get(r.dimension) ?? [];
     list.push(r);
     byDim.set(r.dimension, list);
   }
   for (const [dim, list] of byDim) {
-    const ranked = [...list].filter((x) => x.n >= 2).sort((a, b) => b.mean - a.mean);
-    if (ranked[0] && ranked[1] && ranked[0].mean > ranked[1].mean * 1.08) {
-      out.push(`Lean into ${dim}=${ranked[0].arm} (mean ${ranked[0].mean.toFixed(2)} vs ${ranked[1].arm}).`);
-    } else if (ranked[0]) {
-      out.push(`${dim}: early signal for ${ranked[0].arm}, but keep exploring — sample still thin.`);
+    const w = pickWinner(dim, list);
+    if (!w.best) continue;
+    if (w.significant) {
+      out.push(`Lean into ${dim}=${w.best.arm} — significantly ahead (mean ${w.best.mean.toFixed(2)}, p=${(w.p ?? 0).toFixed(3)}).`);
+    } else if (w.best.n >= 2) {
+      out.push(`${dim}: ${w.best.arm} leads (mean ${w.best.mean.toFixed(2)}) but it's not conclusive yet — keep exploring.`);
+    } else {
+      out.push(`${dim}: early signal for ${w.best.arm}, sample still thin.`);
     }
   }
   if (!out.length) out.push('Not enough 24h outcomes yet — keep shipping variants so the loop can learn.');

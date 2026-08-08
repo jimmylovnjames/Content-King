@@ -53,7 +53,7 @@ export function makeCtx(): TestCtx {
 
 /** Wipe all tables (FK-safe order) so each test starts from a clean slate. */
 export async function resetDb(env: Env): Promise<void> {
-  const order = ['replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
+  const order = ['anomalies', 'replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
   for (const t of order) await env.DB.prepare(`DELETE FROM ${t}`).run();
   // keep campaign rows; ensure default exists for forge FK
   await env.DB.prepare(

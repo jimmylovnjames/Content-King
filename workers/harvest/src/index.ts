@@ -1,5 +1,6 @@
+import { alert } from '../../../shared/alert';
 import { healthResponse, log } from '../../../shared/log';
-import { ntfy } from '../../../shared/ntfy';
+import { preflight } from '../../../shared/preflight';
 import { forgetLead, runHarvest, type ForgetRequest } from './stage';
 import { isMock, type Env, type LeadRow, type OutboundMsg } from '../../../shared/types';
 
@@ -7,6 +8,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
+    if (url.pathname === '/preflight') return Response.json(await preflight(env, 'harvest'));
     if (url.pathname === '/run' && req.method === 'POST') {
       const out = await runHarvest(env);
       return Response.json(out);
@@ -58,7 +60,9 @@ export default {
       }
     }
     if (batch.messages.length > 0) {
-      await ntfy(env, 'content-engine: qualified leads', `${batch.messages.length} lead(s) pushed to outbound.`);
+      await alert(env, 'content-engine: qualified leads', `${batch.messages.length} lead(s) pushed to outbound.`, {
+        fields: { leads: batch.messages.length },
+      });
     }
   },
 } satisfies ExportedHandler<Env, OutboundMsg>;

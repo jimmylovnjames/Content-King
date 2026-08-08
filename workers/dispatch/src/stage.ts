@@ -1,7 +1,8 @@
 import { BRAND } from '../../../shared/brand';
+import { alert } from '../../../shared/alert';
 import { getRateConfig, isCopyPasteMode, isReviewMode } from '../../../shared/kvconfig';
 import { log } from '../../../shared/log';
-import { ntfy } from '../../../shared/ntfy';
+import { isPaused } from '../../../shared/ops';
 import { getAdapter } from '../../../shared/platforms';
 import { detId, seedFromString } from '../../../shared/util';
 import { isMock, type AssetRow, type DraftRow, type Env, type PostRow } from '../../../shared/types';
@@ -82,6 +83,10 @@ export type AttemptOutcome = 'posted' | 'recovered' | 'deferred' | 'retry_schedu
 
 export async function dispatchDue(env: Env, now = Date.now()): Promise<Record<AttemptOutcome, number>> {
   const tally: Record<AttemptOutcome, number> = { posted: 0, recovered: 0, deferred: 0, retry_scheduled: 0, failed: 0, skipped: 0 };
+  if (await isPaused(env)) {
+    log({ lvl: 'warn', stage: 'dispatch.cron', err: 'paused', note: 'cfg:paused=on — publishing skipped' });
+    return tally;
+  }
   if (await isCopyPasteMode(env)) {
     log({ lvl: 'info', stage: 'dispatch.cron', err: 'copy_paste_mode', note: 'API publish skipped — use studio' });
     return tally;
@@ -179,7 +184,7 @@ export async function attemptPost(env: Env, post: PostRow, now = Date.now()): Pr
     const attempts = post.attempts + 1;
     if (attempts >= MAX_ATTEMPTS) {
       await env.DB.prepare("UPDATE posts SET status='failed', error = ?, attempts = ? WHERE id = ?").bind(err, attempts, post.id).run();
-      await ntfy(env, `content-engine: post failed (${post.platform})`, `${post.id}\n${err}`, 'high');
+      await alert(env, `content-engine: post failed (${post.platform})`, `${post.id}\n${err}`, { priority: 'high', fields: { post: post.id, platform: post.platform } });
       log({ lvl: 'error', stage: 'dispatch.failed', entity_id: post.id, err, attempts });
       return 'failed';
     }

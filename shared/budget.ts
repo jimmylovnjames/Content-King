@@ -1,5 +1,5 @@
+import { alert } from './alert';
 import { log } from './log';
-import { ntfy } from './ntfy';
 import { utcDay } from './util';
 import type { Env } from './types';
 
@@ -34,11 +34,11 @@ export async function budgetOk(env: Env, stage: string, now = Date.now()): Promi
   const alerted = await env.CONFIG.get(`spend_alerted:${day}`);
   if (!alerted) {
     await env.CONFIG.put(`spend_alerted:${day}`, '1', { expirationTtl: 86400 * 3 });
-    await ntfy(
+    await alert(
       env,
       'content-engine: budget hard stop',
       `Daily spend $${spent.toFixed(2)} reached 80% of $${dailyBudgetUsd(env).toFixed(2)}. Pipeline paused until tomorrow (UTC).`,
-      'high'
+      { priority: 'high', fields: { spent: `$${spent.toFixed(2)}`, budget: `$${dailyBudgetUsd(env).toFixed(2)}` } }
     );
   }
   log({ lvl: 'warn', stage, err: 'budget_stop', spent, limit });
