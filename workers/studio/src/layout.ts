@@ -84,6 +84,7 @@ export function page(opts: { title: string; path: string; token: string; body: s
     ['/', 'Overview'],
     ['/queue', 'Copy queue'],
     ['/campaigns', 'Campaigns'],
+    ['/products', 'Products'],
     ['/inbox', 'Replies'],
     ['/analytics', 'Analytics'],
   ];

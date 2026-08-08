@@ -55,6 +55,34 @@ cd workers/scout && MOCK=1 npx wrangler dev   # then: curl -X POST localhost:878
 Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance test
 (`test/e2e.spec.ts`) drives one signal end-to-end and asserts row counts in every table.
 
+## Jimmy James mode (autopilot as Jimmy)
+
+One switch that runs the engine as Jimmy on his own Facebook page. Flip it from the
+studio Overview (**Turn Jimmy James mode on**) or:
+
+```bash
+wrangler kv key put --binding CONFIG "cfg:jimmy_james" "on"
+```
+
+What changes while it's on:
+
+- **Copy-paste is force-disabled** — dispatch API-publishes to the page as Jimmy, so
+  `FB_PAGE_ID` + `FB_PAGE_ACCESS_TOKEN` (and `MEDIA_PUBLIC_BASE`) must be set. `GET /preflight`
+  reports `jimmyJames: true` and lists anything missing.
+- **Engagement runs itself** — engage auto-sends replies to comments; pulse keeps snapshotting
+  metrics. Review gates (`cfg:review_mode:*`, `cfg:reply_mode:*`) are still honoured, so
+  Sentinel auto-protect can slam the brakes without leaving the mode.
+- **Products get marketed** — add the catalogue on the studio **Products** tab. About one in
+  three drafts (`cfg:product_ratio`) weaves a product into the body with a UTM-tagged link
+  (`utm_source=<platform>&utm_medium=jimmy_james&utm_campaign=<campaign>&utm_content=<draft>`),
+  rotation weighted by product priority. Comment replies mention the post's product by name on
+  genuine questions only — never a link, never on spam/hostile/appreciation.
+- **Attribution** — every product draft/post carries `product_id`; per-product performance at
+  `GET /api/products` on pulse and on the studio Products tab.
+
+Turn it off the same way (`"off"`), or hit the kill-switch (`cfg:paused=on`) in an incident —
+pause always wins.
+
 ## Day-to-day operation
 
 - **Autonomous mode (default):** posts and replies publish automatically with no approval.
@@ -84,6 +112,9 @@ Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance
 | `cfg:reply_filter` | `off` (reply to everything) | opt-in skip of spam/hostile comments |
 | `cfg:reply_rate:<platform>` | fb `60/h 500/day 10s`, tt `30/h 200/day 20s` | reply budgets (DO instance `<platform>:main:replies`) |
 | `cfg:copy_paste` | (falls back to `COPY_PASTE_MODE` var, default on) | `on` = studio copy-paste, `off` = API publish |
+| `cfg:jimmy_james` | `off` (falls back to `JIMMY_JAMES_MODE` var) | **Jimmy James mode**: `on` = post to Jimmy's page as him via the API (copy-paste force-off), auto-send replies, market products |
+| `cfg:product_pitch` | follows `cfg:jimmy_james` | explicit override: `on`/`off` product marketing in forge, independent of Jimmy mode |
+| `cfg:product_ratio` | `0.34` | share of drafts that market a product (0..1) |
 | `cfg:paused` | `off` | **kill-switch**: `on` halts forge/render/dispatch/engage/harvest immediately |
 | `cfg:echo` | `on` | Echo follow-up flywheel (winning posts spawn a follow-up signal) |
 | `cfg:echo_threshold` | `0.8` | min 24h engagement score for a post to echo |
@@ -102,7 +133,7 @@ Set `"MOCK": "1"` in a worker's vars to stub every external call. The acceptance
 
 ## Analytics & alerts
 
-- Pulse JSON API: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/spend`.
+- Pulse JSON API: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/products`, `/api/spend`.
 - `POST /digest?token=<REVIEW_TOKEN>` on pulse sends the weekly recap on demand.
 - Set `ALERT_WEBHOOK_URL` (Slack/Discord/generic) to fan alerts out beyond ntfy.
 

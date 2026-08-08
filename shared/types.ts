@@ -36,6 +36,12 @@ export interface Env {
   STUDIO_TOKEN?: string; // auth for studio write APIs + local LLM sync
   /** When "1" (default), never API-publish — Jimmy copy-pastes from the studio. */
   COPY_PASTE_MODE?: string;
+  /**
+   * When "1", Jimmy James mode is on by default: the engine posts to Jimmy's
+   * Facebook page as him via the API, auto-sends replies, and actively markets
+   * the product catalogue. KV cfg:jimmy_james overrides this var either way.
+   */
+  JIMMY_JAMES_MODE?: string;
   ALERT_WEBHOOK_URL?: string; // Slack / Discord / generic webhook for multi-channel alerts
 }
 
@@ -84,6 +90,20 @@ export interface DraftRow {
   prompt_ver: string;
   created_at: number;
   campaign_id: string | null;
+  product_id: string | null;
+}
+
+export interface ProductRow {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  url: string;
+  price: string;
+  priority: number;
+  status: 'active' | 'archived';
+  created_at: number;
+  updated_at: number;
 }
 
 export interface CampaignRow {
@@ -126,6 +146,7 @@ export interface PostRow {
   attempts: number;
   idempotency_key: string;
   campaign_id: string | null;
+  product_id: string | null;
 }
 
 export interface MetricsSnapshot {

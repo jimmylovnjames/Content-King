@@ -1,5 +1,5 @@
 import { BRAND } from '../../../shared/brand';
-import { isCopyPasteMode } from '../../../shared/kvconfig';
+import { isCopyPasteMode, isJimmyJamesMode } from '../../../shared/kvconfig';
 import type { Env } from '../../../shared/types';
 import * as data from './data';
 import { esc, page } from './layout';
@@ -13,10 +13,20 @@ export async function overview(env: Env, token: string): Promise<Response> {
   const beliefs = (await data.beliefs(env)).results ?? [];
   const insights = data.insightsFromBeliefs(beliefs as { dimension: string; arm: string; n: number; mean: number; stderr: number }[]);
   const copyMode = await isCopyPasteMode(env);
+  const jimmy = await isJimmyJamesMode(env);
+  const modeLine = jimmy
+    ? '<b>Jimmy James mode is ON</b> — the engine posts to your Facebook page as you, answers comments, and markets your products.'
+    : copyMode
+      ? 'Copy-paste mode is on — you paste the winners.'
+      : 'API publish mode is on.';
+  const modeToggle = jimmy
+    ? `<button type="button" class="danger" onclick="postForm('/api/mode',{jimmyJames:'off'})">Turn Jimmy James mode off</button>`
+    : `<button type="button" onclick="if(confirm('Jimmy James mode posts to your Facebook page as you, auto-replies to comments, and pitches your products. FB page secrets must be set. Turn it on?')) postForm('/api/mode',{jimmyJames:'on'})">Turn Jimmy James mode on</button>`;
   const body = `
 <section class="hero">
   <h1>${esc(BRAND.name)}</h1>
-  <p>${esc(BRAND.tagline)} Pipeline finds the angles — you paste the winners. ${copyMode ? 'Copy-paste mode is on.' : 'API publish mode is on.'}</p>
+  <p>${esc(BRAND.tagline)} Pipeline finds the angles. ${modeLine}</p>
+  <div class="actions" style="margin-top:14px">${modeToggle}</div>
 </section>
 <div class="grid">
   <div class="stat"><b>${s.ready}</b><span>ready to copy</span></div>
@@ -116,6 +126,63 @@ export async function campaignsPage(env: Env, token: string): Promise<Response> 
 </section>
 <section class="section"><h2>All campaigns</h2><div class="row">${cards}</div></section>`;
   return page({ title: 'Campaigns', path: '/campaigns', token, body });
+}
+
+export async function productsPage(env: Env, token: string): Promise<Response> {
+  const rows = (await data.productsWithStats(env)).results ?? [];
+  const jimmy = await isJimmyJamesMode(env);
+  const cards = rows
+    .map((p) => {
+      const avg = p.avg24 != null ? Number(p.avg24).toFixed(3) : '—';
+      return `<article class="item">
+  <div class="meta">
+    <span class="pill">${esc(p.status)}</span>
+    <span class="pill">priority ${p.priority}</span>
+    <span class="pill">${p.posts_posted}/${p.posts_total} posts live</span>
+    <span class="pill">avg 24h ${avg}</span>
+  </div>
+  <h3 class="hook">${esc(p.name)}${p.price ? ` <span class="muted">· ${esc(p.price)}</span>` : ''}</h3>
+  <p class="muted">${esc(p.tagline)}</p>
+  <p>${esc(p.description)}</p>
+  ${p.url ? `<p><a href="${esc(p.url)}" target="_blank" rel="noreferrer">${esc(p.url)}</a></p>` : ''}
+  <details>
+    <summary>Edit product</summary>
+    <form class="form-grid two" style="margin-top:12px" onsubmit="event.preventDefault(); postForm('/api/products/update', Object.fromEntries(new FormData(this)));">
+      <input type="hidden" name="id" value="${esc(p.id)}">
+      <div><label>Name</label><input name="name" value="${esc(p.name)}"></div>
+      <div><label>Price</label><input name="price" value="${esc(p.price)}"></div>
+      <div style="grid-column:1/-1"><label>Tagline (one-line pitch woven into posts)</label><input name="tagline" value="${esc(p.tagline)}"></div>
+      <div style="grid-column:1/-1"><label>Description (context for the LLM)</label><textarea name="description" rows="3">${esc(p.description)}</textarea></div>
+      <div style="grid-column:1/-1"><label>Landing page URL (UTM tags are added automatically)</label><input name="url" value="${esc(p.url)}"></div>
+      <div><label>Priority (higher = featured more)</label><input name="priority" type="number" min="1" value="${p.priority}"></div>
+      <div><label>Status</label>
+        <select name="status"><option ${p.status === 'active' ? 'selected' : ''}>active</option><option ${p.status === 'archived' ? 'selected' : ''}>archived</option></select>
+      </div>
+      <div><button type="submit">Save product</button></div>
+    </form>
+  </details>
+</article>`;
+    })
+    .join('');
+  const body = `
+<section class="hero">
+  <h1>Products</h1>
+  <p>Your catalogue. ${jimmy ? 'Jimmy James mode is on — roughly one in three posts markets one of these, weighted by priority, with UTM-tagged links.' : 'Turn on Jimmy James mode (Overview) or set <code>cfg:product_pitch=on</code> and forge starts marketing these in posts.'}</p>
+</section>
+<section class="section">
+  <h2>New product</h2>
+  <form class="form-grid two item" onsubmit="event.preventDefault(); postForm('/api/products/create', Object.fromEntries(new FormData(this)));">
+    <div><label>Name</label><input name="name" required placeholder="e.g. Operator OS"></div>
+    <div><label>Price</label><input name="price" placeholder="e.g. $49 or from $19/mo"></div>
+    <div style="grid-column:1/-1"><label>Tagline</label><input name="tagline" placeholder="One line that sells it"></div>
+    <div style="grid-column:1/-1"><label>Description</label><textarea name="description" rows="3" placeholder="What it does, who it's for, why it wins..."></textarea></div>
+    <div style="grid-column:1/-1"><label>Landing page URL</label><input name="url" placeholder="https://..."></div>
+    <div><label>Priority</label><input name="priority" type="number" min="1" value="1"></div>
+    <div><button type="submit">Add product</button></div>
+  </form>
+</section>
+<section class="section"><h2>Catalogue</h2><div class="row">${cards || '<p class="muted">No products yet — add your first one and the engine starts selling it.</p>'}</div></section>`;
+  return page({ title: 'Products', path: '/products', token, body });
 }
 
 export async function inboxPage(env: Env, token: string): Promise<Response> {

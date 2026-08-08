@@ -1,7 +1,7 @@
 import { healthResponse, log } from '../../../shared/log';
 import { preflight } from '../../../shared/preflight';
 import { reviewTokenOk } from '../../../shared/auth';
-import { apiFunnel, apiLeaderboard, apiSpend, apiSummary } from './api';
+import { apiFunnel, apiLeaderboard, apiProducts, apiSpend, apiSummary } from './api';
 import { dashboard } from './dashboard';
 import { maybeSendDigest, sendDigest } from './digest';
 import { runPulse } from './stage';
@@ -18,6 +18,7 @@ export default {
     if (url.pathname === '/api/summary') return apiSummary(env);
     if (url.pathname === '/api/leaderboard') return apiLeaderboard(env);
     if (url.pathname === '/api/funnel') return apiFunnel(env);
+    if (url.pathname === '/api/products') return apiProducts(env);
     if (url.pathname === '/api/spend') return apiSpend(env);
 
     if (url.pathname === '/run' && req.method === 'POST') {

@@ -2,7 +2,15 @@
 
 Research → draft → **you copy-paste** → track results → reply with a **tiny local LLM** trained on your voice.
 
-Auto-posting to Facebook is **off** (`COPY_PASTE_MODE=1`). Everything runs through the studio.
+Auto-posting to Facebook is **off** (`COPY_PASTE_MODE=1`). Everything runs through the studio — until you flip **Jimmy James mode**.
+
+## Jimmy James mode
+
+One switch (studio Overview → *Turn Jimmy James mode on*, or `cfg:jimmy_james=on` in KV) that runs the whole engine **as you**:
+
+- **Posts as you** — copy-paste is force-disabled; dispatch publishes straight to your Facebook page via the API (page secrets required, see `SECRETS.md`).
+- **Keeps up with engagement** — engage auto-sends replies to comments on your posts; pulse keeps pulling metrics at 1/6/24/72h. Review gates (`cfg:review_mode` / `cfg:reply_mode`) are still honoured, so Sentinel auto-protect keeps working.
+- **Actively markets your products** — add your catalogue on the studio **Products** tab. Roughly one in three posts (`cfg:product_ratio`) weaves a product into the copy with a UTM-tagged link, weighted by product priority. Genuine questions in the comments get a natural product mention (name only, never a link). Per-product performance: `GET /api/products` on pulse.
 
 ## Live
 
@@ -13,6 +21,7 @@ Auto-posting to Facebook is **off** (`COPY_PASTE_MODE=1`). Everything runs throu
 | Overview | Scoreboard + what the loop currently believes |
 | Copy queue | One-tap copy captions → paste into Facebook → “I posted this” |
 | Campaigns | Shape brief / tone / CTA for the next batch |
+| Products | Your catalogue — what Jimmy James mode markets, with per-product stats |
 | Replies | Copy suggested replies (cloud or local Jimmy LLM) |
 | Analytics | Posts, arm beliefs, manual metrics logging |
 
@@ -40,7 +49,9 @@ Details: `local/README.md`
 
 ## Premium features
 
-- **Analytics API** — machine-readable JSON on the pulse worker: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/spend`.
+- **Jimmy James mode** — one switch: post to your page as you, auto-reply to keep engagement up, and market your products (see above).
+- **Product marketing engine** — products table + priority-weighted rotation into forge drafts, automatic UTM attribution links, product-aware replies, and `GET /api/products` performance reporting.
+- **Analytics API** — machine-readable JSON on the pulse worker: `GET /api/summary`, `/api/leaderboard`, `/api/funnel`, `/api/products`, `/api/spend`.
 - **Statistical significance** — arm "winners" are now decided by a two-sample z-test (`shared/stats.ts`), not a hand-tuned ratio. The studio insights and the pulse dashboard only call a winner (`✓`) when the lead is credible.
 - **Multi-channel alerts** — every alert fans out to ntfy **and** a Slack / Discord / generic webhook (`ALERT_WEBHOOK_URL`).
 - **Weekly digest** — a plain-English recap (top post, current playbook, leads, spend, anomalies) pushed every Monday, or on demand via `POST /digest` on pulse.

@@ -43,10 +43,10 @@ export async function schedulePost(env: Env, draftId: string, now = Date.now()):
   const campaignId = draft.campaign_id ?? 'camp_jimmy_default';
 
   const res = await env.DB.prepare(
-    `INSERT OR IGNORE INTO posts (id, draft_id, platform, account, status, scheduled_at, attempts, idempotency_key, campaign_id)
-     VALUES (?,?,?,?,?,?,0,?,?)`
+    `INSERT OR IGNORE INTO posts (id, draft_id, platform, account, status, scheduled_at, attempts, idempotency_key, campaign_id, product_id)
+     VALUES (?,?,?,?,?,?,0,?,?,?)`
   )
-    .bind(postId, draftId, draft.platform, ACCOUNT, status, scheduledAt, await detId('idem', draftId), campaignId)
+    .bind(postId, draftId, draft.platform, ACCOUNT, status, scheduledAt, await detId('idem', draftId), campaignId, draft.product_id ?? null)
     .run();
 
   if (res.meta.changes > 0) {

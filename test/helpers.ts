@@ -53,7 +53,7 @@ export function makeCtx(): TestCtx {
 
 /** Wipe all tables (FK-safe order) so each test starts from a clean slate. */
 export async function resetDb(env: Env): Promise<void> {
-  const order = ['anomalies', 'replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'signals', 'learnings'];
+  const order = ['anomalies', 'replies', 'comments', 'metrics', 'leads', 'engagers', 'experiments', 'posts', 'assets', 'drafts', 'products', 'signals', 'learnings'];
   for (const t of order) await env.DB.prepare(`DELETE FROM ${t}`).run();
   // keep campaign rows; ensure default exists for forge FK
   await env.DB.prepare(
@@ -95,4 +95,26 @@ export async function setTightRates(env: Env, perHour: number, perDay: number): 
   const cfg = JSON.stringify({ perHour, perDay, minSpacingMs: 0, jitterMs: 0 });
   await env.CONFIG.put('cfg:rate:facebook', cfg);
   await env.CONFIG.put('cfg:rate:tiktok', cfg);
+}
+
+// ---- Jimmy James mode helpers ----
+
+export async function enableJimmyMode(env: Env): Promise<void> {
+  await env.CONFIG.put('cfg:jimmy_james', 'on');
+}
+
+export async function clearJimmyMode(env: Env): Promise<void> {
+  for (const k of ['cfg:jimmy_james', 'cfg:product_pitch', 'cfg:product_ratio']) await env.CONFIG.delete(k);
+}
+
+export async function addProduct(
+  env: Env,
+  p: { id: string; name: string; tagline?: string; description?: string; url?: string; price?: string; priority?: number; status?: string }
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO products (id, name, tagline, description, url, price, priority, status, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,0,0)`
+  )
+    .bind(p.id, p.name, p.tagline ?? '', p.description ?? '', p.url ?? '', p.price ?? '', p.priority ?? 1, p.status ?? 'active')
+    .run();
 }

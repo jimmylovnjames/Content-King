@@ -1,6 +1,6 @@
 import { dailyBudgetUsd, spendToday } from '../../../shared/budget';
 import { pickWinner, type ArmStat } from '../../../shared/stats';
-import type { CampaignRow, Env } from '../../../shared/types';
+import type { CampaignRow, Env, ProductRow } from '../../../shared/types';
 
 export async function stats(env: Env) {
   const ready = (await env.DB.prepare("SELECT COUNT(*) AS c FROM posts WHERE status='pending_review'").first<{ c: number }>())?.c ?? 0;
@@ -42,6 +42,19 @@ export async function copyQueue(env: Env) {
 
 export async function campaigns(env: Env) {
   return env.DB.prepare('SELECT * FROM campaigns ORDER BY status ASC, updated_at DESC').all<CampaignRow>();
+}
+
+/** Catalogue plus how much content each product has driven. */
+export async function productsWithStats(env: Env) {
+  return env.DB.prepare(
+    `SELECT pr.*,
+            (SELECT COUNT(*) FROM posts p WHERE p.product_id = pr.id) AS posts_total,
+            (SELECT COUNT(*) FROM posts p WHERE p.product_id = pr.id AND p.status='posted') AS posts_posted,
+            (SELECT AVG(m.engagement_score) FROM metrics m JOIN posts p ON p.id = m.post_id
+              WHERE p.product_id = pr.id AND m.t_offset = 24) AS avg24
+     FROM products pr
+     ORDER BY pr.status ASC, pr.priority DESC, pr.name ASC`
+  ).all<ProductRow & { posts_total: number; posts_posted: number; avg24: number | null }>();
 }
 
 export async function beliefs(env: Env) {
