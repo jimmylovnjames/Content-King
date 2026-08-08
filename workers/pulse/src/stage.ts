@@ -4,6 +4,8 @@ import { log } from '../../../shared/log';
 import { getAdapter } from '../../../shared/platforms';
 import { detId } from '../../../shared/util';
 import type { Env, PostRow } from '../../../shared/types';
+import { maybeEcho } from './echo';
+import { detectAnomaly } from './sentinel';
 
 /**
  * pulse: snapshot metrics at fixed offsets (t+1h/6h/24h/72h) so posts are
@@ -70,6 +72,17 @@ export async function runPulse(env: Env, now = Date.now()): Promise<PulseResult>
             .bind(score, post.id)
             .run();
           outcomes++;
+          // Premium/outside-the-square hooks — best-effort, never break the pulse.
+          try {
+            await detectAnomaly(env, post, score, now);
+          } catch (e) {
+            log({ lvl: 'warn', stage: 'pulse.sentinel', entity_id: post.id, err: String(e) });
+          }
+          try {
+            await maybeEcho(env, post, score, now);
+          } catch (e) {
+            log({ lvl: 'warn', stage: 'pulse.echo', entity_id: post.id, err: String(e) });
+          }
         }
       } catch (e) {
         log({ lvl: 'error', stage: 'pulse.snapshot', entity_id: post.id, t_offset: offset, err: String(e) });

@@ -17,5 +17,8 @@
     { "binding": "DB", "database_name": "content_engine", "database_id": "9bf114b3-63a4-4522-bf06-928abf21920a", "migrations_dir": "../../migrations" }
   ],
   "kv_namespaces": [{ "binding": "CONFIG", "id": "be377ed23fe1418a8cdb52e73ea97216" }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }]
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "content-engine-media" }],
+  "queues": {
+    "producers": [{ "binding": "Q_IDEATE", "queue": "ce-ideate" }]
+  }
 }

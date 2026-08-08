@@ -2,6 +2,7 @@ import { DIMENSION_NAMES, DIMENSIONS, loadBeliefs, postingHourFromArm, thompsonP
 import { budgetOk } from '../../../shared/budget';
 import { generateCopy, PROMPT_VER } from '../../../shared/llm';
 import { log } from '../../../shared/log';
+import { isPaused } from '../../../shared/ops';
 import { detId, seedFromString, seededRng } from '../../../shared/util';
 import { platformsFor, type CampaignRow, type Env, type SignalRow } from '../../../shared/types';
 
@@ -23,9 +24,10 @@ async function activeCampaign(env: Env): Promise<CampaignRow | null> {
 
 export const N_VARIANTS = 4;
 
-export type ForgeOutcome = 'done' | 'budget_stop' | 'missing_signal';
+export type ForgeOutcome = 'done' | 'budget_stop' | 'missing_signal' | 'paused';
 
 export async function forgeSignal(env: Env, signalId: string, now = Date.now()): Promise<ForgeOutcome> {
+  if (await isPaused(env)) return 'paused';
   if (!(await budgetOk(env, 'forge'))) return 'budget_stop';
 
   const signal = await env.DB.prepare('SELECT * FROM signals WHERE id = ?').bind(signalId).first<SignalRow>();

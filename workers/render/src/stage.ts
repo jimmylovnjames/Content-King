@@ -1,5 +1,6 @@
 import { addSpend, budgetOk } from '../../../shared/budget';
 import { log } from '../../../shared/log';
+import { isPaused } from '../../../shared/ops';
 import { detId } from '../../../shared/util';
 import type { DraftRow, Env } from '../../../shared/types';
 
@@ -64,9 +65,10 @@ export function composeCard(draft: DraftRow): { svg: string; width: number; heig
   return { svg, width, height };
 }
 
-export type RenderOutcome = 'done' | 'budget_stop' | 'missing_draft';
+export type RenderOutcome = 'done' | 'budget_stop' | 'missing_draft' | 'paused';
 
 export async function renderDraft(env: Env, draftId: string): Promise<RenderOutcome> {
+  if (await isPaused(env)) return 'paused';
   if (!(await budgetOk(env, 'render'))) return 'budget_stop';
 
   const draft = await env.DB.prepare('SELECT * FROM drafts WHERE id = ?').bind(draftId).first<DraftRow>();

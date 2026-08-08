@@ -1,9 +1,10 @@
 import { BRAND } from '../../../shared/brand';
+import { alert } from '../../../shared/alert';
 import { budgetOk } from '../../../shared/budget';
 import { getReplyRateConfig, isCopyPasteMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
 import { generateReply } from '../../../shared/llm';
 import { log } from '../../../shared/log';
-import { ntfy } from '../../../shared/ntfy';
+import { isPaused } from '../../../shared/ops';
 import { getAdapter } from '../../../shared/platforms';
 import { detId } from '../../../shared/util';
 import { classifyComment } from './classify';
@@ -35,6 +36,10 @@ export interface EngageResult {
 }
 
 export async function runEngage(env: Env, now = Date.now()): Promise<EngageResult> {
+  if (await isPaused(env)) {
+    log({ lvl: 'warn', stage: 'engage.done', err: 'paused', note: 'cfg:paused=on — engage skipped' });
+    return { commentsNew: 0, repliesDrafted: 0, posted: 0, deferred: 0, failed: 0 };
+  }
   const ingest = await ingestComments(env, now);
   const drafted = await draftReplies(env, now);
   const send = await postDueReplies(env, now);
@@ -219,7 +224,7 @@ async function postDueReplies(env: Env, now: number): Promise<{ posted: number; 
       const attempts = reply.attempts + 1;
       if (attempts >= MAX_ATTEMPTS) {
         await env.DB.prepare("UPDATE replies SET status='failed', error = ?, attempts = ? WHERE id = ?").bind(err, attempts, reply.id).run();
-        await ntfy(env, `content-engine: reply failed (${reply.platform})`, `${reply.id}\n${err}`);
+        await alert(env, `content-engine: reply failed (${reply.platform})`, `${reply.id}\n${err}`, { fields: { reply: reply.id, platform: reply.platform } });
         failed++;
       } else {
         await env.DB.prepare("UPDATE replies SET status='scheduled', error = ?, attempts = ? WHERE id = ?").bind(err, attempts, reply.id).run();

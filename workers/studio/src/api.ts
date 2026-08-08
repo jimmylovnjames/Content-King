@@ -1,8 +1,11 @@
 import { engagementScore } from '../../../shared/engagement';
 import { getWeights } from '../../../shared/kvconfig';
+import { log } from '../../../shared/log';
 import { detId } from '../../../shared/util';
 import { classifyComment } from '../../engage/src/classify';
-import type { Env } from '../../../shared/types';
+import { maybeEcho } from '../../pulse/src/echo';
+import { detectAnomaly } from '../../pulse/src/sentinel';
+import type { Env, PostRow } from '../../../shared/types';
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status });
@@ -119,6 +122,20 @@ export async function saveMetrics(env: Env, body: Record<string, unknown>): Prom
     .run();
   if (tOffset === 24) {
     await env.DB.prepare("UPDATE experiments SET value=?, outcome_metric='engagement_24h' WHERE post_id=?").bind(score, postId).run();
+    // Winning posts feed the Echo flywheel; suppressed posts trip the Sentinel.
+    const post = await env.DB.prepare('SELECT * FROM posts WHERE id=?').bind(postId).first<PostRow>();
+    if (post) {
+      try {
+        await detectAnomaly(env, post, score, now);
+      } catch (e) {
+        log({ lvl: 'warn', stage: 'studio.sentinel', entity_id: postId, err: String(e) });
+      }
+      try {
+        await maybeEcho(env, post, score, now);
+      } catch (e) {
+        log({ lvl: 'warn', stage: 'studio.echo', entity_id: postId, err: String(e) });
+      }
+    }
   }
   return json({ ok: true, engagement_score: score });
 }

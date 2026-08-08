@@ -36,6 +36,7 @@ export interface Env {
   STUDIO_TOKEN?: string; // auth for studio write APIs + local LLM sync
   /** When "1" (default), never API-publish — Jimmy copy-pastes from the studio. */
   COPY_PASTE_MODE?: string;
+  ALERT_WEBHOOK_URL?: string; // Slack / Discord / generic webhook for multi-channel alerts
 }
 
 // ---- queue message shapes ----
@@ -63,6 +64,7 @@ export interface SignalRow {
   velocity: number;
   first_seen: number;
   hash: string;
+  origin?: string | null; // null = organic (scout); 'echo:<post_id>' = follow-up of a winning post
 }
 
 export interface DraftRow {

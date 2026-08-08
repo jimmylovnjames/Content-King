@@ -1,5 +1,6 @@
 import { reviewTokenOk } from '../../../shared/auth';
 import { healthResponse, log } from '../../../shared/log';
+import { preflight } from '../../../shared/preflight';
 import { approvePost, dispatchDue, rejectPost, schedulePost } from './stage';
 import { RateGovernorDO } from './governor';
 import type { DraftRow, Env, PostRow, ScheduleMsg } from '../../../shared/types';
@@ -45,6 +46,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/health') return healthResponse(env.VERSION);
+    if (url.pathname === '/preflight') return Response.json(await preflight(env, 'dispatch'));
     if (url.pathname === '/run' && req.method === 'POST') {
       const out = await dispatchDue(env);
       return Response.json(out);

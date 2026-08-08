@@ -11,7 +11,7 @@ function tokenQ(token: string): string {
 export async function overview(env: Env, token: string): Promise<Response> {
   const s = await data.stats(env);
   const beliefs = (await data.beliefs(env)).results ?? [];
-  const insights = data.insightsFromBeliefs(beliefs as { dimension: string; arm: string; n: number; mean: number }[]);
+  const insights = data.insightsFromBeliefs(beliefs as { dimension: string; arm: string; n: number; mean: number; stderr: number }[]);
   const copyMode = await isCopyPasteMode(env);
   const body = `
 <section class="hero">
@@ -163,7 +163,7 @@ export async function inboxPage(env: Env, token: string): Promise<Response> {
 export async function analyticsPage(env: Env, token: string): Promise<Response> {
   const posts = (await data.recentPosted(env)).results ?? [];
   const beliefs = (await data.beliefs(env)).results ?? [];
-  const insights = data.insightsFromBeliefs(beliefs as { dimension: string; arm: string; n: number; mean: number }[]);
+  const insights = data.insightsFromBeliefs(beliefs as { dimension: string; arm: string; n: number; mean: number; stderr: number }[]);
   const postRows = posts
     .map((p: Record<string, unknown>) => {
       const score = p.score24 != null ? Number(p.score24).toFixed(3) : '—';
