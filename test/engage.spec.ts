@@ -4,7 +4,21 @@ import { forgeSignal, N_VARIANTS } from '../workers/forge/src/stage';
 import { renderDraft } from '../workers/render/src/stage';
 import { dispatchDue, schedulePost } from '../workers/dispatch/src/stage';
 import { approveReply, runEngage } from '../workers/engage/src/stage';
-import { count, enableApiPublish, enableCopyPaste, makeCtx, resetDb, setGenerousRates, type TestCtx } from './helpers';
+import { isAutoEngageOn, isCopyPasteMode, isJimmyJamesMode } from '../shared/kvconfig';
+import { preflight } from '../shared/preflight';
+import {
+  clearAutoEngage,
+  clearJimmyMode,
+  count,
+  enableApiPublish,
+  enableAutoEngage,
+  enableCopyPaste,
+  enableJimmyMode,
+  makeCtx,
+  resetDb,
+  setGenerousRates,
+  type TestCtx,
+} from './helpers';
 import type { Env } from '../shared/types';
 
 const T0 = Date.UTC(2026, 2, 2, 10, 0, 0);
@@ -135,5 +149,139 @@ describe('engage: automated responses to engagement', () => {
     expect(result.deferred).toBe(N_VARIANTS * REPLYABLE_PER_POST - 2); // left scheduled for the next cron
     const scheduled = await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='scheduled'").first<{ c: number }>();
     expect(scheduled?.c).toBe(N_VARIANTS * REPLYABLE_PER_POST - 2);
+  });
+});
+
+describe('autonomous engagement replies (cfg:auto_engage)', () => {
+  // The RateGovernorDO is shared across this file and remembers `lastGrantAt`,
+  // so a run at an earlier timestamp than a previous test's would be denied for
+  // spacing. Sit after the latest grant any test above makes (T2 + 5h).
+  const T3 = T2 + 10 * 3_600_000;
+
+  /** Post four posts via the API path, then hand the engine back to copy-paste. */
+  async function postThenCopyPaste(ctx: TestCtx, env: Env): Promise<void> {
+    await resetDb(env);
+    await setGenerousRates(env);
+    await enableApiPublish(env);
+    await setReplyRates(env, 100, 100);
+    await postFourPosts(ctx, env);
+    await enableCopyPaste(env);
+  }
+
+  it('sends replies while posts stay copy-paste — the two paths are independent', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await postThenCopyPaste(ctx, env);
+    await enableAutoEngage(env);
+    try {
+      const result = await runEngage(env, T3);
+      expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+      // The whole point: replies go out even though copy-paste is still on.
+      expect(result.posted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+      const held = await env.DB.prepare("SELECT COUNT(*) AS c FROM replies WHERE status='pending_review'").first<{ c: number }>();
+      expect(held?.c).toBe(0);
+      // Posts themselves must NOT have been touched by the reply switch.
+      expect(await isCopyPasteMode(env)).toBe(true);
+    } finally {
+      await clearAutoEngage(env);
+    }
+  });
+
+  it('off is a kill switch for replies alone, even in Jimmy James mode', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await resetDb(env);
+    await setGenerousRates(env);
+    await enableApiPublish(env);
+    await setReplyRates(env, 100, 100);
+    await postFourPosts(ctx, env);
+    await enableJimmyMode(env);
+    await env.CONFIG.put('cfg:auto_engage', 'off');
+    try {
+      // Jimmy James mode normally implies auto-replies; the explicit knob wins.
+      expect(await isJimmyJamesMode(env)).toBe(true);
+      expect(await isAutoEngageOn(env)).toBe(false);
+      const result = await runEngage(env, T3);
+      expect(result.repliesDrafted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+      expect(result.posted).toBe(0);
+    } finally {
+      await clearAutoEngage(env);
+      await clearJimmyMode(env);
+    }
+  });
+
+  it('does not bypass the review gate', async () => {
+    const ctx = makeCtx();
+    const { env } = ctx;
+    await postThenCopyPaste(ctx, env);
+    await enableAutoEngage(env);
+    await env.CONFIG.put('cfg:reply_mode:facebook', 'on');
+    try {
+      const first = await runEngage(env, T3);
+      expect(first.posted).toBe(0); // gate still holds them
+      const pending = await env.DB.prepare("SELECT id FROM replies WHERE status='pending_review'").all<{ id: string }>();
+      expect(pending.results?.length).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+      for (const r of pending.results ?? []) expect(await approveReply(env, r.id)).toBe(true);
+      // Approved replies still send under copy-paste, because auto-engage is on.
+      const second = await runEngage(env, T3 + 60_000);
+      expect(second.posted).toBe(N_VARIANTS * REPLYABLE_PER_POST);
+    } finally {
+      await env.CONFIG.delete('cfg:reply_mode:facebook');
+      await clearAutoEngage(env);
+    }
+  });
+
+  it('resolves precedence: KV beats the var, which beats Jimmy James, which beats the publish path', async () => {
+    const { env } = makeCtx();
+    await enableCopyPaste(env);
+    try {
+      // 4. fallback — copy-paste holds replies, API-publish sends them
+      expect(await isAutoEngageOn(env)).toBe(false);
+      await enableApiPublish(env);
+      expect(await isAutoEngageOn(env)).toBe(true);
+      await enableCopyPaste(env);
+
+      // 3. Jimmy James mode implies autonomous replies
+      await enableJimmyMode(env);
+      expect(await isAutoEngageOn(env)).toBe(true);
+      await clearJimmyMode(env);
+
+      // 2. the deploy-time var
+      expect(await isAutoEngageOn({ ...env, AUTO_ENGAGE: '1' })).toBe(true);
+      expect(await isAutoEngageOn({ ...env, AUTO_ENGAGE: '0' })).toBe(false);
+
+      // 1. explicit KV wins over both
+      await env.CONFIG.put('cfg:auto_engage', 'off');
+      await enableJimmyMode(env);
+      expect(await isAutoEngageOn({ ...env, AUTO_ENGAGE: '1' })).toBe(false);
+      await env.CONFIG.put('cfg:auto_engage', 'on');
+      expect(await isAutoEngageOn({ ...env, AUTO_ENGAGE: '0' })).toBe(true);
+    } finally {
+      await clearAutoEngage(env);
+      await clearJimmyMode(env);
+      await enableCopyPaste(env);
+    }
+  });
+
+  it('preflight demands Facebook credentials once replies send under copy-paste', async () => {
+    const { env } = makeCtx();
+    const live: Env = { ...env, MOCK: '0', PLATFORMS: 'facebook' };
+    await enableCopyPaste(env);
+    try {
+      // Copy-paste alone: engage publishes nothing, so no FB secrets needed.
+      const idle = await preflight(live, 'engage');
+      expect(idle.autoEngage).toBe(false);
+      expect(idle.missing).not.toContain('FB_PAGE_ACCESS_TOKEN');
+
+      await enableAutoEngage(env);
+      const sending = await preflight(live, 'engage');
+      expect(sending.autoEngage).toBe(true);
+      expect(sending.copyPaste).toBe(true);
+      expect(sending.missing).toContain('FB_PAGE_ID');
+      expect(sending.missing).toContain('FB_PAGE_ACCESS_TOKEN');
+      expect(sending.ready).toBe(false);
+    } finally {
+      await clearAutoEngage(env);
+    }
   });
 });

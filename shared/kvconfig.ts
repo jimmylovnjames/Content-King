@@ -102,6 +102,37 @@ export async function isCopyPasteMode(env: Env): Promise<boolean> {
   return env.COPY_PASTE_MODE !== '0';
 }
 
+/**
+ * Autonomous engagement replies: may engage API-send replies on its own?
+ *
+ * This is deliberately independent of the publish path. Answering comments on
+ * posts that are already live is a much smaller commitment than letting the
+ * engine publish new posts, so the two switches are separate: you can keep
+ * drafting posts for the studio copy queue while replies go out by themselves.
+ *
+ * Resolution order (most specific wins):
+ *   1. cfg:auto_engage = "on" | "off"  — explicit, and beats everything below,
+ *      so "off" is a kill switch for replies alone without unwinding any
+ *      other mode.
+ *   2. AUTO_ENGAGE = "1"               — deploy-time default.
+ *   3. Jimmy James mode                — implies auto-replies by definition.
+ *   4. Back-compat fallback: replies follow the publish path — API-publish
+ *      mode sends them, copy-paste mode holds them for the studio inbox.
+ *
+ * Turning this on does NOT bypass the other reply guards: cfg:reply_mode:<p>
+ * still holds replies for review, cfg:reply_filter still drops spam/hostile,
+ * cfg:paused still stops the worker, and every send still needs a
+ * RateGovernorDO slot.
+ */
+export async function isAutoEngageOn(env: Env): Promise<boolean> {
+  const kv = await env.CONFIG.get('cfg:auto_engage');
+  if (kv === 'on') return true;
+  if (kv === 'off') return false;
+  if (env.AUTO_ENGAGE === '1') return true;
+  if (await isJimmyJamesMode(env)) return true;
+  return !(await isCopyPasteMode(env));
+}
+
 // ---- Jimmy James mode ----
 
 /**

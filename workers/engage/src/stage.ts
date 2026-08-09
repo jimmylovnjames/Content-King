@@ -1,7 +1,7 @@
 import { BRAND } from '../../../shared/brand';
 import { alert } from '../../../shared/alert';
 import { budgetOk } from '../../../shared/budget';
-import { getReplyRateConfig, isCopyPasteMode, isJimmyJamesMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
+import { getReplyRateConfig, isAutoEngageOn, isJimmyJamesMode, isReplyFilterOn, isReplyReviewMode } from '../../../shared/kvconfig';
 import { generateReply } from '../../../shared/llm';
 import { log } from '../../../shared/log';
 import { isPaused } from '../../../shared/ops';
@@ -16,6 +16,10 @@ import type { CommentRow, Env, Platform, PostRow, ProductRow, ReplyRow } from '.
  *
  * Autonomous mode (current defaults): replies go out with no review and no
  * spam filtering. Both are opt-in KV toggles (cfg:reply_mode / cfg:reply_filter).
+ *
+ * Whether replies send at all is cfg:auto_engage (see isAutoEngageOn). It is
+ * independent of the publish path, so "posts by copy-paste, replies by
+ * themselves" is a valid configuration.
  *
  * Structural invariants that always hold (correctness, not policy):
  * - Replies only, on our own posts, via official APIs (no API = no action).
@@ -128,9 +132,10 @@ async function draftReplies(env: Env, now: number): Promise<number> {
       classification: c.classification,
       ...(product ? { product: { name: product.name, tagline: product.tagline } } : {}),
     });
-    // Copy-paste mode always holds replies for the studio (Jimmy pastes them).
-    const copyPaste = await isCopyPasteMode(env);
-    const status = copyPaste || (await isReplyReviewMode(env, c.platform)) ? 'pending_review' : 'scheduled';
+    // Without auto-engage the reply is held for the studio (Jimmy pastes it);
+    // with it on, the review gate is the only thing that can still hold it.
+    const autoEngage = await isAutoEngageOn(env);
+    const status = !autoEngage || (await isReplyReviewMode(env, c.platform)) ? 'pending_review' : 'scheduled';
     const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO replies (id, comment_id, post_id, platform, text, status, attempts, created_at, source, suggested_by)
        VALUES (?,?,?,?,?,?,0,?,?,?)`
@@ -187,7 +192,7 @@ async function reportReplySlot(env: Env, platform: Platform, grantId: string, ok
 }
 
 async function postDueReplies(env: Env, now: number): Promise<{ posted: number; deferred: number; failed: number }> {
-  if (await isCopyPasteMode(env)) {
+  if (!(await isAutoEngageOn(env))) {
     // Replies stay in pending_review for the studio copy queue — local LLM fills suggestions.
     return { posted: 0, deferred: 0, failed: 0 };
   }

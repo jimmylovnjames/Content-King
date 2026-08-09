@@ -4,6 +4,16 @@ Research → draft → **you copy-paste** → track results → reply with a **t
 
 Auto-posting to Facebook is **off** (`COPY_PASTE_MODE=1`). Everything runs through the studio — until you flip **Jimmy James mode**.
 
+## Autonomous engagement replies
+
+Answering comments is on its own switch, separate from publishing — so you can keep pasting posts yourself while the engine keeps up with the comments:
+
+```bash
+wrangler kv key put --binding CONFIG "cfg:auto_engage" "on"
+```
+
+Or studio Overview → *Auto-reply to comments*. Needs the Facebook page secrets and `MOCK=0`; check `GET /preflight` on the engage worker first. Every other guard still applies — `cfg:reply_mode:<platform>` can hold replies for review, `cfg:reply_filter` skips spam/hostile, one reply per comment ever, your own comments are never answered, and each send has to win a rate-governor slot. `cfg:auto_engage=off` stops replies alone; `cfg:paused=on` stops everything.
+
 ## Jimmy James mode
 
 One switch (studio Overview → *Turn Jimmy James mode on*, or `cfg:jimmy_james=on` in KV) that runs the whole engine **as you**:

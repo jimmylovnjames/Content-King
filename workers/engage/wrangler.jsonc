@@ -12,6 +12,10 @@
     "DAILY_BUDGET_USD": "10",
     "PLATFORMS": "facebook",
     "COPY_PASTE_MODE": "1",
+    // Autonomous engagement replies. "1" sends replies by API even while posts
+    // stay on the copy-paste path. KV cfg:auto_engage overrides this either way,
+    // so you can flip it live with no redeploy.
+    "AUTO_ENGAGE": "0",
     "LLM_MODEL": "gpt-4o-mini"
   },
   "d1_databases": [

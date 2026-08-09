@@ -97,6 +97,17 @@ export async function setTightRates(env: Env, perHour: number, perDay: number): 
   await env.CONFIG.put('cfg:rate:tiktok', cfg);
 }
 
+// ---- autonomous engagement replies ----
+
+/** Let replies API-send on their own, whatever the publish path is doing. */
+export async function enableAutoEngage(env: Env): Promise<void> {
+  await env.CONFIG.put('cfg:auto_engage', 'on');
+}
+
+export async function clearAutoEngage(env: Env): Promise<void> {
+  await env.CONFIG.delete('cfg:auto_engage');
+}
+
 // ---- Jimmy James mode helpers ----
 
 export async function enableJimmyMode(env: Env): Promise<void> {

@@ -1,5 +1,5 @@
 import { BRAND } from '../../../shared/brand';
-import { isCopyPasteMode, isJimmyJamesMode } from '../../../shared/kvconfig';
+import { isAutoEngageOn, isCopyPasteMode, isJimmyJamesMode } from '../../../shared/kvconfig';
 import type { Env } from '../../../shared/types';
 import * as data from './data';
 import { esc, page } from './layout';
@@ -22,11 +22,23 @@ export async function overview(env: Env, token: string): Promise<Response> {
   const modeToggle = jimmy
     ? `<button type="button" class="danger" onclick="postForm('/api/mode',{jimmyJames:'off'})">Turn Jimmy James mode off</button>`
     : `<button type="button" onclick="if(confirm('Jimmy James mode posts to your Facebook page as you, auto-replies to comments, and pitches your products. FB page secrets must be set. Turn it on?')) postForm('/api/mode',{jimmyJames:'on'})">Turn Jimmy James mode on</button>`;
+
+  // Replies can run autonomously on their own, without handing over publishing.
+  const autoEngage = await isAutoEngageOn(env);
+  const engageLine = autoEngage
+    ? 'Autonomous replies are <b>ON</b> — comments on your live posts get answered without you.'
+    : 'Autonomous replies are off — replies wait in the copy queue for you.';
+  const engageToggle = jimmy
+    ? '' // Jimmy James mode already implies auto-replies; one switch is enough.
+    : autoEngage
+      ? `<button type="button" class="danger" onclick="postForm('/api/mode',{autoEngage:'off'})">Stop auto-replying</button>`
+      : `<button type="button" onclick="if(confirm('Replies to comments on your live posts will send automatically via the Facebook API. Your posts stay copy-paste. FB page secrets must be set. Turn it on?')) postForm('/api/mode',{autoEngage:'on'})">Auto-reply to comments</button>`;
   const body = `
 <section class="hero">
   <h1>${esc(BRAND.name)}</h1>
   <p>${esc(BRAND.tagline)} Pipeline finds the angles. ${modeLine}</p>
-  <div class="actions" style="margin-top:14px">${modeToggle}</div>
+  <p>${engageLine}</p>
+  <div class="actions" style="margin-top:14px">${modeToggle} ${engageToggle}</div>
 </section>
 <div class="grid">
   <div class="stat"><b>${s.ready}</b><span>ready to copy</span></div>

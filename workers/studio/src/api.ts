@@ -109,12 +109,28 @@ export async function updateProduct(env: Env, body: Record<string, string>): Pro
   return json({ ok: true });
 }
 
-/** One-tap Jimmy James mode switch (writes the KV knob, no redeploy). */
-export async function setMode(env: Env, body: { jimmyJames?: string }): Promise<Response> {
-  if (body.jimmyJames !== 'on' && body.jimmyJames !== 'off') return json({ err: "jimmyJames must be 'on' or 'off'" }, 400);
-  await env.CONFIG.put('cfg:jimmy_james', body.jimmyJames);
-  log({ lvl: 'info', stage: 'studio.mode', note: `cfg:jimmy_james=${body.jimmyJames}` });
-  return json({ ok: true, jimmyJames: body.jimmyJames });
+/**
+ * One-tap mode switches (write the KV knobs, no redeploy).
+ * `jimmyJames` runs the whole engine as Jimmy; `autoEngage` only lets replies
+ * send by themselves, so it can be flipped on its own while posts stay
+ * copy-paste. At least one must be supplied.
+ */
+export async function setMode(env: Env, body: { jimmyJames?: string; autoEngage?: string }): Promise<Response> {
+  const knobs: { key: string; field: 'jimmyJames' | 'autoEngage' }[] = [
+    { key: 'cfg:jimmy_james', field: 'jimmyJames' },
+    { key: 'cfg:auto_engage', field: 'autoEngage' },
+  ];
+  const applied: Record<string, string> = {};
+  for (const { key, field } of knobs) {
+    const val = body[field];
+    if (val === undefined) continue;
+    if (val !== 'on' && val !== 'off') return json({ err: `${field} must be 'on' or 'off'` }, 400);
+    await env.CONFIG.put(key, val);
+    log({ lvl: 'info', stage: 'studio.mode', note: `${key}=${val}` });
+    applied[field] = val;
+  }
+  if (Object.keys(applied).length === 0) return json({ err: 'jimmyJames or autoEngage required' }, 400);
+  return json({ ok: true, ...applied });
 }
 
 export async function ingestComment(env: Env, body: { postId?: string; authorHandle?: string; text?: string }): Promise<Response> {

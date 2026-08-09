@@ -42,6 +42,11 @@ export interface Env {
    * the product catalogue. KV cfg:jimmy_james overrides this var either way.
    */
   JIMMY_JAMES_MODE?: string;
+  /**
+   * When "1", replies to comments are sent automatically even while posts stay
+   * on the copy-paste path. KV cfg:auto_engage overrides this var either way.
+   */
+  AUTO_ENGAGE?: string;
   ALERT_WEBHOOK_URL?: string; // Slack / Discord / generic webhook for multi-channel alerts
 }
 

@@ -19,6 +19,12 @@ external call is stubbed and the whole loop runs green.
 
 > **Copy-paste deploy needs almost nothing.** With `COPY_PASTE_MODE=1` (default) no post is API-published, so **none of the Facebook/TikTok tokens are required** — deploy needs only Cloudflare access and (recommended) `STUDIO_TOKEN`. Each worker exposes `GET /preflight` to confirm exactly what's missing before you flip API mode on. `OPENAI_API_KEY` is still needed for `forge` to draft copy in real (non-MOCK) mode.
 
+> **Autonomous replies require the Facebook page secrets too.** `cfg:auto_engage=on` lets
+> `engage` answer comments through the Graph API while your posts stay copy-paste, so
+> `FB_PAGE_ID` and `FB_PAGE_ACCESS_TOKEN` become required for that worker even though
+> `COPY_PASTE_MODE=1`. `MEDIA_PUBLIC_BASE` is not needed — replies carry no media.
+> `GET /preflight` on the engage worker reports exactly this.
+
 > **Jimmy James mode requires the Facebook page secrets.** `cfg:jimmy_james=on` force-disables
 > copy-paste and publishes to the page as Jimmy, so `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` and
 > `MEDIA_PUBLIC_BASE` become required — preflight flags them while the mode is on. Note the
@@ -54,3 +60,4 @@ external call is stubbed and the whole loop runs green.
 | `MEDIA_PUBLIC_BASE` | Public URL of the R2 media bucket (custom domain) — platforms pull media from here |
 | `COPY_PASTE_MODE` | `1` (default) = studio copy-paste, never API-publish; `0` = enable API publishing |
 | `JIMMY_JAMES_MODE` | `1` = Jimmy James mode on by default (KV `cfg:jimmy_james` overrides either way) |
+| `AUTO_ENGAGE` | `1` = engage API-sends replies by itself, even under copy-paste (KV `cfg:auto_engage` overrides either way) |

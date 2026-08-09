@@ -47,7 +47,7 @@ export default {
       if (url.pathname === '/api/campaigns/update') return api.updateCampaign(env, body as Record<string, string>);
       if (url.pathname === '/api/products/create') return api.createProduct(env, body as Record<string, string>);
       if (url.pathname === '/api/products/update') return api.updateProduct(env, body as Record<string, string>);
-      if (url.pathname === '/api/mode') return api.setMode(env, body as { jimmyJames?: string });
+      if (url.pathname === '/api/mode') return api.setMode(env, body as { jimmyJames?: string; autoEngage?: string });
       if (url.pathname === '/api/comments/ingest') return api.ingestComment(env, body as { postId?: string; authorHandle?: string; text?: string });
       if (url.pathname === '/api/metrics') return api.saveMetrics(env, body);
       if (url.pathname === '/api/sync/push') return api.syncPush(env, body as { suggestions?: { commentId: string; text: string; model?: string }[] });

@@ -94,6 +94,18 @@ pause always wins.
   to skip those). Our own comments are never replied to (self-loop guard). One reply per
   comment max. Real-mode replies are **Facebook-only** — TikTok exposes no comment API to
   standard apps.
+- **Autonomous replies without handing over publishing.** Replies are on their own switch,
+  so you can keep pasting posts yourself while comments get answered automatically:
+
+  ```bash
+  wrangler kv key put --binding CONFIG "cfg:auto_engage" "on"
+  ```
+
+  Or from the studio Overview → *Auto-reply to comments*. This needs the Facebook page
+  secrets (engage calls the Graph API to send) — `GET /preflight` on the engage worker
+  fails with `FB_PAGE_ID` / `FB_PAGE_ACCESS_TOKEN` in `missing` until they are set, and
+  the worker must be running with `MOCK=0`. `cfg:auto_engage=off` stops replies alone
+  without unwinding Jimmy James mode; `cfg:paused=on` still stops everything.
 - **Dashboard:** `https://<pulse>/dashboard` — last 20 posts + scores, arm beliefs, lead
   counts, spend today.
 - **Health:** every worker serves `/health` → `{ok, version, ts}`.
@@ -112,6 +124,7 @@ pause always wins.
 | `cfg:reply_filter` | `off` (reply to everything) | opt-in skip of spam/hostile comments |
 | `cfg:reply_rate:<platform>` | fb `60/h 500/day 10s`, tt `30/h 200/day 20s` | reply budgets (DO instance `<platform>:main:replies`) |
 | `cfg:copy_paste` | (falls back to `COPY_PASTE_MODE` var, default on) | `on` = studio copy-paste, `off` = API publish |
+| `cfg:auto_engage` | follows the publish path (`off` under copy-paste) | **autonomous replies**: `on` = engage API-sends replies by itself even while posts stay copy-paste; `off` = kill-switch for replies alone (beats Jimmy James mode) |
 | `cfg:jimmy_james` | `off` (falls back to `JIMMY_JAMES_MODE` var) | **Jimmy James mode**: `on` = post to Jimmy's page as him via the API (copy-paste force-off), auto-send replies, market products |
 | `cfg:product_pitch` | follows `cfg:jimmy_james` | explicit override: `on`/`off` product marketing in forge, independent of Jimmy mode |
 | `cfg:product_ratio` | `0.34` | share of drafts that market a product (0..1) |

@@ -1,4 +1,4 @@
-import { isCopyPasteMode, isJimmyJamesMode } from './kvconfig';
+import { isAutoEngageOn, isCopyPasteMode, isJimmyJamesMode } from './kvconfig';
 import { isMock, platformsFor, type Env, type Platform } from './types';
 
 /**
@@ -29,6 +29,8 @@ export interface PreflightReport {
   copyPaste: boolean;
   /** Jimmy James mode forces copy-paste off, so FB secrets become required. */
   jimmyJames: boolean;
+  /** Autonomous replies. On + copy-paste means engage still needs FB secrets. */
+  autoEngage: boolean;
   ready: boolean;
   platforms: Platform[];
   checks: Check[];
@@ -49,6 +51,7 @@ export async function preflight(env: Env, worker: WorkerName): Promise<Preflight
   const mock = isMock(env);
   const copyPaste = await isCopyPasteMode(env);
   const jimmyJames = await isJimmyJamesMode(env);
+  const autoEngage = await isAutoEngageOn(env);
   const platforms = platformsFor(env);
   const checks: Check[] = [];
 
@@ -77,11 +80,18 @@ export async function preflight(env: Env, worker: WorkerName): Promise<Preflight
     if (worker === 'engage') checks.push(req(env, 'OPENAI_API_KEY', false));
 
     // API-publish credentials are only required when NOT in copy-paste mode.
-    if (!copyPaste) {
-      if (fb && (worker === 'dispatch' || worker === 'pulse' || worker === 'harvest' || worker === 'engage')) {
+    // engage is the exception: autonomous replies call the Graph API to send,
+    // so it needs Facebook credentials whenever auto-engage is on, even though
+    // posts themselves are still going out by copy-paste.
+    const engageSends = worker === 'engage' && autoEngage;
+    if (!copyPaste || engageSends) {
+      const fbWorker = worker === 'dispatch' || worker === 'pulse' || worker === 'harvest' || worker === 'engage';
+      if (fb && (fbWorker || engageSends)) {
         checks.push(req(env, 'FB_PAGE_ID', true));
         checks.push(req(env, 'FB_PAGE_ACCESS_TOKEN', true));
       }
+    }
+    if (!copyPaste) {
       if (tt && (worker === 'dispatch' || worker === 'pulse')) checks.push(req(env, 'TIKTOK_ACCESS_TOKEN', true));
       if (worker === 'dispatch') checks.push(req(env, 'MEDIA_PUBLIC_BASE', true));
     }
@@ -106,6 +116,7 @@ export async function preflight(env: Env, worker: WorkerName): Promise<Preflight
     mock,
     copyPaste,
     jimmyJames,
+    autoEngage,
     ready: missing.length === 0,
     platforms,
     checks,
